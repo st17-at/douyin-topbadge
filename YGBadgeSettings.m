@@ -7,31 +7,21 @@
 //    2. 命中「标题=设置 / 类名含 setting」就认作设置页；
 //    3. 把 dataSource / delegate 换成中转对象，原始分组索引完全不变，
 //       我们永远挂在最后一组，转发是零风险的；
-//    4. 在最后一组插 8 行：开关、名称、图标、大小、圆角、上下位置、对齐、液态玻璃。
+//    4. 在最后一组只挂一行入口，点进去是我们自己的二级页（YGBadgePanelController）。
 //
 
 #import "YGBadgeSettings.h"
 #import "YGBadgeConfig.h"
+#import "YGBadgePanel.h"
 #import <objc/runtime.h>
 
 static const void *kYGProxyKey   = &kYGProxyKey;
 static const void *kYGCheckedKey = &kYGCheckedKey;
 
 static NSString *const kYGSectionHeader = @"顶部徽标 · YG";
-static NSString *const kYGSectionFooter = @"拨完立即生效，1 秒后自动写回 plist；重启抖音也不会丢。";
+static NSString *const kYGSectionFooter = @"点进去调名称、图标、大小、圆角、位置、颜色和液态玻璃。";
 
-static const NSInteger kYGRowCount = 8;
-
-enum {
-    kYGRowEnabled = 0,
-    kYGRowName,
-    kYGRowIcon,
-    kYGRowSize,
-    kYGRowCorner,
-    kYGRowOffset,
-    kYGRowAlign,
-    kYGRowGlass,
-};
+static const NSInteger kYGRowCount = 1;
 
 #pragma mark - 中转数据源
 
@@ -39,6 +29,7 @@ enum {
 @property (nonatomic, weak) id originalDataSource;
 @property (nonatomic, weak) id originalDelegate;
 @property (nonatomic, weak) UITableView *tableView;
+@property (nonatomic, weak) UIViewController *hostController;
 @end
 
 @implementation YGBadgeTableProxy
@@ -123,6 +114,7 @@ enum {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     if ([self yg_isOwnSection:indexPath.section]) {
         [tableView deselectRowAtIndexPath:indexPath animated:YES];
+        [self yg_openPanel];
         return;
     }
 
@@ -194,221 +186,49 @@ enum {
     [[YGBadgeConfig shared] save];
 }
 
-#pragma mark 我们自己的 7 行
+#pragma mark - 变更推送 / 延迟写盘
+
+- (void)yg_pushChange {
+    [[NSNotificationCenter defaultCenter] postNotificationName:YGBadgeConfigChangedNotification
+                                                        object:[YGBadgeConfig shared]];
+}
+
+#pragma mark 我们自己的那一行
+
+- (NSString *)yg_summary {
+    YGBadgeConfig *config = [YGBadgeConfig shared];
+    if (!config.enabled) return @"已关闭";
+    NSString *name = config.name.length > 0 ? config.name : @"无名称";
+    return [NSString stringWithFormat:@"%@ · %.2f×", name, config.pillSize];
+}
 
 - (UITableViewCell *)yg_cellForRow:(NSInteger)row tableView:(UITableView *)tableView {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1
                                                    reuseIdentifier:nil];
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.textLabel.text = @"顶部徽标";
     cell.textLabel.font = [UIFont systemFontOfSize:16.0];
-
-    YGBadgeConfig *config = [YGBadgeConfig shared];
-
-    switch (row) {
-        case kYGRowEnabled: {
-            cell.textLabel.text = @"顶部徽标";
-            UISwitch *toggle = [[UISwitch alloc] init];
-            toggle.on = config.enabled;
-            [toggle addTarget:self action:@selector(yg_enabledChanged:)
-              forControlEvents:UIControlEventValueChanged];
-            cell.accessoryView = toggle;
-            break;
-        }
-
-        case kYGRowName: {
-            cell.textLabel.text = @"名称";
-            UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 160, 32)];
-            field.text = config.name;
-            field.textAlignment = NSTextAlignmentRight;
-            field.placeholder = @"抖音";
-            field.font = [UIFont systemFontOfSize:16.0];
-            field.returnKeyType = UIReturnKeyDone;
-            field.clearButtonMode = UITextFieldViewModeWhileEditing;
-            [field addTarget:self action:@selector(yg_nameChanged:)
-             forControlEvents:UIControlEventEditingChanged];
-            [field addTarget:self action:@selector(yg_nameDone:)
-             forControlEvents:UIControlEventEditingDidEnd];
-            cell.accessoryView = field;
-            break;
-        }
-
-        case kYGRowIcon: {
-            cell.textLabel.text = @"图标";
-            UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[ @"原图标", @"音符", @"无" ]];
-            seg.frame = CGRectMake(0, 0, 168, 32);
-            NSString *mode = config.iconMode ?: @"app";
-            if ([mode isEqualToString:@"douyin"]) seg.selectedSegmentIndex = 1;
-            else if ([mode isEqualToString:@"none"]) seg.selectedSegmentIndex = 2;
-            else seg.selectedSegmentIndex = 0;
-            [seg addTarget:self action:@selector(yg_iconChanged:)
-          forControlEvents:UIControlEventValueChanged];
-            cell.accessoryView = seg;
-            break;
-        }
-
-        case kYGRowSize: {
-            cell.textLabel.text = [NSString stringWithFormat:@"大小  %.2f", config.pillSize];
-            UISlider *slider = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, 150, 32)];
-            slider.minimumValue = 0.6;
-            slider.maximumValue = 1.8;
-            slider.value = config.pillSize;
-            [slider addTarget:self action:@selector(yg_sizeChanged:)
-              forControlEvents:UIControlEventValueChanged];
-            [slider addTarget:self action:@selector(yg_sliderTouchedUp:)
-              forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside];
-            cell.accessoryView = slider;
-            break;
-        }
-
-        case kYGRowCorner: {
-            NSInteger percent = (NSInteger)lround(config.cornerRatio * 100.0);
-            cell.textLabel.text = [NSString stringWithFormat:@"圆角  %ld%%", (long)percent];
-            UISlider *slider = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, 150, 32)];
-            slider.minimumValue = 0.0;
-            slider.maximumValue = 50.0;          // 50% ≈ 完整药丸
-            slider.value = (float)percent;
-            [slider addTarget:self action:@selector(yg_cornerChanged:)
-              forControlEvents:UIControlEventValueChanged];
-            [slider addTarget:self action:@selector(yg_sliderTouchedUp:)
-              forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside];
-            cell.accessoryView = slider;
-            break;
-        }
-
-        case kYGRowOffset: {
-            cell.textLabel.text = [NSString stringWithFormat:@"上下位置  %+.0f", config.topOffset];
-            UISlider *slider = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, 150, 32)];
-            slider.minimumValue = -20.0;
-            slider.maximumValue = 60.0;
-            slider.value = config.topOffset;
-            [slider addTarget:self action:@selector(yg_offsetChanged:)
-              forControlEvents:UIControlEventValueChanged];
-            [slider addTarget:self action:@selector(yg_sliderTouchedUp:)
-              forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside];
-            cell.accessoryView = slider;
-            break;
-        }
-
-        case kYGRowAlign: {
-            cell.textLabel.text = @"对齐系统时间";
-            UISwitch *toggle = [[UISwitch alloc] init];
-            NSString *mode = config.alignMode ?: @"";
-            BOOL clock;
-            if ([mode isEqualToString:@"clock"]) clock = YES;
-            else if ([mode isEqualToString:@"below"]) clock = NO;
-            else clock = YES;      // 自动模式下先按"对齐"显示，用户一拨就写死
-            toggle.on = clock;
-            [toggle addTarget:self action:@selector(yg_alignChanged:)
-              forControlEvents:UIControlEventValueChanged];
-            cell.accessoryView = toggle;
-            cell.detailTextLabel.text = @"";
-            break;
-        }
-
-        case kYGRowGlass: {
-            cell.textLabel.text = @"液态玻璃";
-            UISwitch *toggle = [[UISwitch alloc] init];
-            toggle.on = config.glass;
-            [toggle addTarget:self action:@selector(yg_glassChanged:)
-              forControlEvents:UIControlEventValueChanged];
-            cell.accessoryView = toggle;
-            break;
-        }
-
-        default:
-            break;
-    }
-
+    cell.detailTextLabel.text = [self yg_summary];
+    cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     return cell;
 }
 
-#pragma mark 回调
+- (void)yg_openPanel {
+    UIViewController *host = self.hostController;
+    if (!host) return;
 
-- (void)yg_haptic {
-    if (@available(iOS 10.0, *)) {
-        UIImpactFeedbackGenerator *gen =
-            [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-        [gen impactOccurred];
+    YGBadgePanelController *panel = [YGBadgePanelController panel];
+    panel.hostTableView = self.tableView;
+
+    UINavigationController *nav = host.navigationController;
+    if (nav) {
+        [nav pushViewController:panel animated:YES];
+        return;
     }
-}
-
-- (UITableViewCell *)yg_cellContainingView:(UIView *)view {
-    UIView *v = view;
-    while (v) {
-        if ([v isKindOfClass:[UITableViewCell class]]) return (UITableViewCell *)v;
-        v = v.superview;
-    }
-    return nil;
-}
-
-- (void)yg_enabledChanged:(UISwitch *)sender {
-    [YGBadgeConfig shared].enabled = sender.on;
-    [self yg_pushChange];
-    [self yg_scheduleSave];
-    [self yg_haptic];
-}
-
-- (void)yg_nameChanged:(UITextField *)sender {
-    [YGBadgeConfig shared].name = sender.text ?: @"";
-    [self yg_pushChange];
-}
-
-- (void)yg_nameDone:(UITextField *)sender {
-    [YGBadgeConfig shared].name = sender.text ?: @"";
-    [self yg_pushChange];
-    [self yg_scheduleSave];
-}
-
-- (void)yg_iconChanged:(UISegmentedControl *)sender {
-    NSInteger index = sender.selectedSegmentIndex;
-    NSString *mode = index == 1 ? @"douyin" : (index == 2 ? @"none" : @"app");
-    [YGBadgeConfig shared].iconMode = mode;
-    [self yg_pushChange];
-    [self yg_scheduleSave];
-    [self yg_haptic];
-}
-
-- (void)yg_sizeChanged:(UISlider *)sender {
-    [YGBadgeConfig shared].pillSize = sender.value;
-    [self yg_pushChange];
-
-    UITableViewCell *cell = [self yg_cellContainingView:sender];
-    cell.textLabel.text = [NSString stringWithFormat:@"大小  %.2f", sender.value];
-}
-
-- (void)yg_cornerChanged:(UISlider *)sender {
-    NSInteger percent = (NSInteger)lround(sender.value);
-    [YGBadgeConfig shared].cornerRatio = percent / 100.0;
-    [self yg_pushChange];
-
-    UITableViewCell *cell = [self yg_cellContainingView:sender];
-    cell.textLabel.text = [NSString stringWithFormat:@"圆角  %ld%%", (long)percent];
-}
-
-- (void)yg_offsetChanged:(UISlider *)sender {
-    [YGBadgeConfig shared].topOffset = roundf(sender.value);
-    [self yg_pushChange];
-
-    UITableViewCell *cell = [self yg_cellContainingView:sender];
-    cell.textLabel.text = [NSString stringWithFormat:@"上下位置  %+.0f", roundf(sender.value)];
-}
-
-- (void)yg_sliderTouchedUp:(UISlider *)sender {
-    [self yg_scheduleSave];
-}
-
-- (void)yg_alignChanged:(UISwitch *)sender {
-    [YGBadgeConfig shared].alignMode = sender.on ? @"clock" : @"below";
-    [self yg_pushChange];
-    [self yg_scheduleSave];
-    [self yg_haptic];
-}
-
-- (void)yg_glassChanged:(UISwitch *)sender {
-    [YGBadgeConfig shared].glass = sender.on;
-    [self yg_pushChange];
-    [self yg_scheduleSave];
-    [self yg_haptic];
+    UINavigationController *wrapper = [[UINavigationController alloc] initWithRootViewController:panel];
+    wrapper.modalPresentationStyle = UIModalPresentationFormSheet;
+    [host presentViewController:wrapper animated:YES completion:nil];
 }
 
 @end
@@ -477,6 +297,7 @@ enum {
     proxy.originalDataSource = tableView.dataSource;
     proxy.originalDelegate = tableView.delegate;
     proxy.tableView = tableView;
+    proxy.hostController = [self viewControllerForTableView:tableView];
 
     // 表格只 weak 持有 dataSource/delegate，中转对象必须自己强引用
     objc_setAssociatedObject(tableView, kYGProxyKey, proxy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
