@@ -42,12 +42,12 @@ jobs:
             -Wl,-platform_version -Wl,ios,15.0,15.0 \
             -install_name /usr/lib/TweakInject/DouyinTopBadge.dylib \
             -o dist/DouyinTopBadge.dylib \
-            YGBadgeMain.m YGBadgeConfig.m YGBadgeView.m
+            YGBadgeMain.m YGBadgeConfig.m YGBadgeView.m YGBadgeSettings.m
           file dist/DouyinTopBadge.dylib
 
       - name: 打 deb
         run: |
-          python3 tools/mkdeb.py build dist/DouyinTopBadge.dylib --out dist --version 1.1.0
+          python3 tools/mkdeb.py build dist/DouyinTopBadge.dylib --out dist --version 1.2.0
           ls -la dist
 
       - uses: actions/upload-artifact@v4

@@ -14,7 +14,7 @@ INSTALL_TARGET_PROCESSES = Aweme
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = DouyinTopBadge
-DouyinTopBadge_FILES = YGBadgeMain.m YGBadgeConfig.m YGBadgeView.m
+DouyinTopBadge_FILES = YGBadgeMain.m YGBadgeConfig.m YGBadgeView.m YGBadgeSettings.m
 DouyinTopBadge_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 DouyinTopBadge_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore
 # 不用 Logos，也就不依赖 substrate；TrollStore 注入同样能跑

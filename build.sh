@@ -9,11 +9,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="${VERSION:-1.1.0}"
+VERSION="${VERSION:-1.2.0}"
 OUT="${OUT:-dist}"
 MIN_IOS="15.0"
 
-SRC=(YGBadgeMain.m YGBadgeConfig.m YGBadgeView.m)
+SRC=(YGBadgeMain.m YGBadgeConfig.m YGBadgeView.m YGBadgeSettings.m)
 FRAMEWORKS=(-framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore)
 
 ROOTLESS=0

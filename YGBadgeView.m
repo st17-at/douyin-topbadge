@@ -5,6 +5,11 @@
 //  画法跟网页版顶栏徽标同一套比例（设计宽度 390pt）：
 //  胶囊高 21.5pt，字 0.52 倍高，图标 0.62 倍高，左右留 0.36 倍高的边。
 //
+//  层级（从下到上）：
+//    本视图 drawRect  → 胶囊底色（液态玻璃打开时什么都不画）
+//    glassView        → 液态玻璃材质底
+//    contentView      → 图标 + 名称（必须在玻璃之上，否则会被盖住）
+//
 
 #import "YGBadgeView.h"
 #import "YGIconData.h"
@@ -24,14 +29,12 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
     CGContextSetFillColorWithColor(ctx, color.CGColor);
     CGContextSetStrokeColorWithColor(ctx, color.CGColor);
 
-    // 符干
     CGPathRef stem = CGPathCreateWithRoundedRect(CGRectMake(0.44, 0.02, 0.17, 0.72),
                                                  0.085, 0.085, NULL);
     CGContextAddPath(ctx, stem);
     CGContextFillPath(ctx);
     CGPathRelease(stem);
 
-    // 符头
     CGContextSaveGState(ctx);
     CGContextTranslateCTM(ctx, 0.31, 0.74);
     CGContextRotateCTM(ctx, -0.42);
@@ -39,7 +42,6 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
     CGContextFillPath(ctx);
     CGContextRestoreGState(ctx);
 
-    // 符尾
     CGContextSetLineWidth(ctx, 0.155);
     CGContextSetLineCap(ctx, kCGLineCapRound);
     CGContextMoveToPoint(ctx, 0.55, 0.10);
@@ -49,7 +51,29 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
     CGContextRestoreGState(ctx);
 }
 
+static void YGDrawNoteTinted(CGContextRef ctx, CGRect r, UIColor *core) {
+    CGFloat s = r.size.width;
+    YGDrawNote(ctx, r.origin.x - s * 0.06, r.origin.y, s,
+               [UIColor colorWithRed:0.145 green:0.957 blue:0.933 alpha:1.0]);  // #25F4EE
+    YGDrawNote(ctx, r.origin.x + s * 0.06, r.origin.y, s,
+               [UIColor colorWithRed:0.996 green:0.173 blue:0.333 alpha:1.0]);  // #FE2C55
+    YGDrawNote(ctx, r.origin.x, r.origin.y, s, core);
+}
+
+#pragma mark - 内容层（图标 + 文字，压在玻璃之上）
+
+@class YGBadgeView;
+
+@interface YGBadgeContentLayerView : UIView
+@property (nonatomic, weak) YGBadgeView *host;
+@end
+
 #pragma mark -
+
+@interface YGBadgeView ()
+@property (nonatomic, strong, nullable) UIVisualEffectView *glassView;
+@property (nonatomic, strong, nullable) YGBadgeContentLayerView *contentView;
+@end
 
 @implementation YGBadgeView
 
@@ -57,20 +81,45 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
     if ((self = [super initWithFrame:frame])) {
         self.backgroundColor = [UIColor clearColor];
         self.opaque = NO;
-        self.userInteractionEnabled = NO;      // 触摸穿透给抖音
+        self.userInteractionEnabled = NO;
         self.contentMode = UIViewContentModeRedraw;
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+
+        UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:nil];
+        glass.userInteractionEnabled = NO;
+        glass.hidden = YES;
+        glass.clipsToBounds = YES;
+        [self addSubview:glass];
+        _glassView = glass;
+
+        YGBadgeContentLayerView *content = [[YGBadgeContentLayerView alloc] initWithFrame:self.bounds];
+        content.backgroundColor = [UIColor clearColor];
+        content.opaque = NO;
+        content.userInteractionEnabled = NO;
+        content.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        content.host = self;
+        [self addSubview:content];
+        _contentView = content;
     }
     return self;
 }
 
 - (void)refresh {
     [self setNeedsDisplay];
+    [self setNeedsLayout];
+    [self.contentView setNeedsDisplay];
+}
+
+- (void)setConfig:(YGBadgeConfig *)config {
+    _config = config;
+    [self refresh];
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    [self updateGlass];
     [self setNeedsDisplay];
+    [self.contentView setNeedsDisplay];
 }
 
 #pragma mark - 尺寸
@@ -81,38 +130,55 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
     return width / 390.0;
 }
 
-/// 自动落点：刘海/灵动岛机型放状态栏下面，老机型正好塞进状态栏那一行。
+/// 状态栏的真实高度（跟系统时间那一行同高）
+- (CGFloat)statusBarHeight {
+    if (@available(iOS 13.0, *)) {
+        UIStatusBarManager *manager = self.window.windowScene.statusBarManager;
+        if (manager) {
+            CGFloat h = CGRectGetHeight(manager.statusBarFrame);
+            if (h > 0) return h;
+        }
+    }
+    CGFloat safe = self.safeAreaInsets.top;
+    if (safe <= 0 && self.window.windowScene.keyWindow) {
+        safe = self.window.windowScene.keyWindow.safeAreaInsets.top;
+    }
+    return safe;
+}
+
 - (CGFloat)resolvedTop:(CGFloat)pillHeight {
     YGBadgeConfig *config = self.config;
     CGFloat scale = [self scale];
 
-    if (config.topOffset >= 0.0) return config.topOffset * scale;
-
     CGFloat safeTop = self.safeAreaInsets.top;
-    if (safeTop <= 0.0 && self.window.windowScene.keyWindow) {
+    if (safeTop <= 0 && self.window.windowScene.keyWindow) {
         safeTop = self.window.windowScene.keyWindow.safeAreaInsets.top;
     }
-    if (safeTop > 24.0) return safeTop + 2.0 * scale;      // 灵动岛 → 往下让开
-    return MAX(0.0, (safeTop - pillHeight) / 2.0);          // 老机型 → 状态栏行里居中
+
+    NSString *mode = config.alignMode ?: @"";
+    if (mode.length == 0) {
+        // 自动：有刘海/灵动岛就落到状态栏下面；老机型正好跟系统时间同一水平中心
+        mode = safeTop > 24.0 ? @"below" : @"clock";
+    }
+
+    CGFloat top;
+    if ([mode isEqualToString:@"clock"]) {
+        top = [self statusBarHeight] / 2.0 - pillHeight / 2.0;
+    } else {
+        top = safeTop + 2.0 * scale;
+    }
+    return top + config.topOffset * scale;
 }
 
-#pragma mark - 绘制
+#pragma mark - 几何
 
-- (void)drawRect:(CGRect)rect {
-    YGBadgeConfig *config = self.config;
-    if (!config || !config.enabled) return;
+- (CGRect)pillFrameForConfig:(YGBadgeConfig *)config {
+    if (!config) return CGRectZero;
 
     BOOL hasName = config.name.length > 0;
     UIImage *iconImage = [self iconImageForConfig:config];
-    BOOL hasIcon = NO;
-    if ([config.iconMode isEqualToString:@"douyin"] ||
-        [config.iconMode isEqualToString:@"app"]) {
-        // app 模式就算读不到宿主图标也会退回路径画的音符，所以一定有图标
-        hasIcon = YES;
-    } else if (![config.iconMode isEqualToString:@"none"] && iconImage) {
-        hasIcon = YES;
-    }
-    if (!hasName && !hasIcon) return;
+    BOOL hasIcon = [self hasIconForConfig:config image:iconImage];
+    if (!hasName && !hasIcon) return CGRectZero;
 
     CGFloat scale = [self scale];
     CGFloat pillH = 21.5 * scale * config.pillSize;
@@ -121,10 +187,7 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
     CGFloat gap = pillH * 0.19;
     CGFloat iconSize = pillH * 0.62;
 
-    NSDictionary *attrs = @{
-        NSFontAttributeName: font,
-        NSForegroundColorAttributeName: config.textColor,
-    };
+    NSDictionary *attrs = @{ NSFontAttributeName: font };
     CGSize textSize = hasName ? [config.name sizeWithAttributes:attrs] : CGSizeZero;
 
     CGFloat contentW = padX * 2.0;
@@ -134,11 +197,90 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
     CGFloat screenW = CGRectGetWidth(self.bounds);
     CGFloat left = screenW * config.centerX - contentW / 2.0;
     CGFloat top = [self resolvedTop:pillH];
+    return CGRectMake(left, top, contentW, pillH);
+}
 
-    // ---------- 胶囊 ----------
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    UIBezierPath *pill = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(left, top, contentW, pillH)
+- (BOOL)hasIconForConfig:(YGBadgeConfig *)config image:(nullable UIImage *)image {
+    NSString *mode = config.iconMode ?: @"";
+    if ([mode isEqualToString:@"douyin"] || [mode isEqualToString:@"app"]) return YES;
+    if ([mode isEqualToString:@"none"]) return NO;
+    return image != nil;
+}
+
+#pragma mark - 液态玻璃
+
+- (void)updateGlass {
+    YGBadgeConfig *config = self.config;
+    UIVisualEffectView *glass = self.glassView;
+    if (!glass) return;
+
+    if (!config || !config.enabled || !config.glass) {
+        glass.hidden = YES;
+        glass.effect = nil;
+        return;
+    }
+
+    CGRect frame = [self pillFrameForConfig:config];
+    if (CGRectIsEmpty(frame)) {
+        glass.hidden = YES;
+        return;
+    }
+
+    CGFloat radius = frame.size.height * config.cornerRatio;
+
+    glass.hidden = NO;
+    glass.frame = frame;
+    glass.layer.cornerRadius = radius;
+    glass.layer.masksToBounds = YES;
+    if (@available(iOS 13.0, *)) {
+        glass.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    glass.layer.borderWidth = 0.5;
+    glass.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.28].CGColor;
+    if (!glass.effect) glass.effect = [self glassEffectForConfig:config];
+
+    // 玻璃底下再压一层很淡的着色，纯玻璃在纯色背景上边界会发虚
+    glass.contentView.backgroundColor = [config.pillColor colorWithAlphaComponent:0.22];
+}
+
+- (UIVisualEffect *)glassEffectForConfig:(YGBadgeConfig *)config {
+    // iOS 26 有 UIGlassEffect 就用它；用 NSClassFromString 取，老 SDK 也编得过
+    Class glassClass = NSClassFromString(@"UIGlassEffect");
+    if (glassClass) {
+        id effect = [[glassClass alloc] init];
+        if ([effect isKindOfClass:UIVisualEffect.class]) return (UIVisualEffect *)effect;
+    }
+
+    BOOL dark = [self isDarkColor:config.pillColor];
+    if (@available(iOS 13.0, *)) {
+        return [UIBlurEffect effectWithStyle:dark ? UIBlurEffectStyleSystemUltraThinMaterialDark
+                                                 : UIBlurEffectStyleSystemUltraThinMaterialLight];
+    }
+    return [UIBlurEffect effectWithStyle:dark ? UIBlurEffectStyleDark : UIBlurEffectStyleLight];
+}
+
+- (BOOL)isDarkColor:(UIColor *)color {
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if (![color getRed:&r green:&g blue:&b alpha:&a]) return NO;
+    return (0.299 * r + 0.587 * g + 0.114 * b) < 0.5;
+}
+
+#pragma mark - 背景（本视图）
+
+- (void)drawRect:(CGRect)rect {
+    YGBadgeConfig *config = self.config;
+    if (!config || !config.enabled) return;
+    if (config.glass) return;          // 玻璃模式下底由 glassView 负责
+
+    CGRect pillFrame = [self pillFrameForConfig:config];
+    if (CGRectIsEmpty(pillFrame)) return;
+
+    CGFloat scale = [self scale];
+    CGFloat pillH = pillFrame.size.height;
+    UIBezierPath *pill = [UIBezierPath bezierPathWithRoundedRect:pillFrame
                                                        cornerRadius:pillH * config.cornerRatio];
+
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (config.shadow && ctx) {
         CGContextSaveGState(ctx);
         CGContextSetShadowWithColor(ctx, CGSizeMake(0.0, 1.5 * scale),
@@ -148,16 +290,43 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
     [config.pillColor setFill];
     [pill fill];
     if (config.shadow && ctx) CGContextRestoreGState(ctx);
+}
 
-    // ---------- 图标 ----------
-    CGFloat x = left + padX;
+#pragma mark - 内容（图标 + 文字）
+
+- (void)drawBadgeContentInRect:(CGRect)rect {
+    YGBadgeConfig *config = self.config;
+    if (!config || !config.enabled) return;
+
+    BOOL hasName = config.name.length > 0;
+    UIImage *iconImage = [self iconImageForConfig:config];
+    BOOL hasIcon = [self hasIconForConfig:config image:iconImage];
+    if (!hasName && !hasIcon) return;
+
+    CGRect pillFrame = [self pillFrameForConfig:config];
+    if (CGRectIsEmpty(pillFrame)) return;
+
+    CGFloat pillH = pillFrame.size.height;
+    CGFloat padX = pillH * 0.36;
+    CGFloat gap = pillH * 0.19;
+    CGFloat iconSize = pillH * 0.62;
+
+    UIFont *font = [UIFont systemFontOfSize:pillH * 0.52 weight:UIFontWeightBold];
+    NSDictionary *attrs = @{
+        NSFontAttributeName: font,
+        NSForegroundColorAttributeName: config.textColor,
+    };
+    CGSize textSize = hasName ? [config.name sizeWithAttributes:attrs] : CGSizeZero;
+
+    CGFloat x = pillFrame.origin.x + padX;
+    CGFloat top = pillFrame.origin.y;
+
     if (hasIcon) {
         CGRect iconRect = CGRectMake(x, top + (pillH - iconSize) / 2.0, iconSize, iconSize);
         [self drawIcon:config image:iconImage inRect:iconRect];
         x += iconSize + (hasName ? gap : 0.0);
     }
 
-    // ---------- 文字 ----------
     if (hasName) {
         [config.name drawInRect:CGRectMake(x,
                                            top + (pillH - textSize.height) / 2.0,
@@ -169,38 +338,27 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
 
 #pragma mark - 图标
 
-- (void)drawIcon:(YGBadgeConfig *)config image:(UIImage *)image inRect:(CGRect)r {
+- (void)drawIcon:(YGBadgeConfig *)config image:(nullable UIImage *)image inRect:(CGRect)r {
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (!ctx) return;
 
     if ([config.iconMode isEqualToString:@"douyin"]) {
-        CGFloat s = r.size.width;
-        YGDrawNote(ctx, r.origin.x - s * 0.06, r.origin.y, s,
-                   [UIColor colorWithRed:0.145 green:0.957 blue:0.933 alpha:1.0]);  // #25F4EE
-        YGDrawNote(ctx, r.origin.x + s * 0.06, r.origin.y, s,
-                   [UIColor colorWithRed:0.996 green:0.173 blue:0.333 alpha:1.0]);  // #FE2C55
-        YGDrawNote(ctx, r.origin.x, r.origin.y, s, config.textColor);
+        YGDrawNoteTinted(ctx, r, config.textColor);
         return;
     }
 
     if (!image) {
-        // app 模式两张图都没拿到（理论上不会），退回路径画的音符，至少不缺一块
         if ([config.iconMode isEqualToString:@"app"]) {
-            CGFloat s = r.size.width;
-            YGDrawNote(ctx, r.origin.x - s * 0.06, r.origin.y, s,
-                       [UIColor colorWithRed:0.145 green:0.957 blue:0.933 alpha:1.0]);
-            YGDrawNote(ctx, r.origin.x + s * 0.06, r.origin.y, s,
-                       [UIColor colorWithRed:0.996 green:0.173 blue:0.333 alpha:1.0]);
-            YGDrawNote(ctx, r.origin.x, r.origin.y, s, config.textColor);
+            YGDrawNoteTinted(ctx, r, config.textColor);
         }
         return;
     }
 
     CGContextSaveGState(ctx);
-    UIBezierPath *clip = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:r.size.width * 0.26];
+    UIBezierPath *clip = [UIBezierPath bezierPathWithRoundedRect:r
+                                                        cornerRadius:r.size.width * 0.26];
     [clip addClip];
 
-    // aspect fill
     CGFloat ratio = image.size.height > 0 ? image.size.width / image.size.height : 1.0;
     CGFloat drawW = r.size.width;
     CGFloat drawH = drawW / MAX(0.01, ratio);
@@ -219,7 +377,6 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
 
     if ([mode isEqualToString:@"app"]) {
         if (YGCachedIcon && [YGCachedIconKey isEqualToString:@"@app"]) return YGCachedIcon;
-        // 先读抖音自己 bundle 里的图标，读不到就用编进 dylib 的那张官方图标
         UIImage *icon = [YGBadgeView applicationIcon] ?: [YGBadgeView bundledIcon];
         YGCachedIcon = icon;
         YGCachedIconKey = @"@app";
@@ -249,7 +406,6 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
                 if (image) return image;
             }
         }
-        // 新系统有时只在 CFBundleIcons 里留一个基名，@2x/@3x 要自己拼
         NSString *base = icons[@"CFBundlePrimaryIcon"][@"CFBundleIconName"];
         if ([base isKindOfClass:NSString.class] && base.length > 0) {
             UIImage *image = [UIImage imageNamed:base];
@@ -261,7 +417,7 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
     return fallback;
 }
 
-/// 编译期嵌进来的抖音官方图标（base64 → PNG），宿主图标读不到时用它
+/// 编译期嵌进来的抖音官方图标（base64 → PNG）
 + (nullable UIImage *)bundledIcon {
     static UIImage *cached = nil;
     static BOOL tried = NO;
@@ -277,3 +433,16 @@ static void YGDrawNote(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat size, UIC
 
 @end
 
+#pragma mark - 内容层的实现
+
+@implementation YGBadgeContentLayerView
+
+- (void)drawRect:(CGRect)rect {
+    [self.host drawBadgeContentInRect:rect];
+}
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    return nil;    // 任何点击都穿透
+}
+
+@end
