@@ -168,31 +168,6 @@ static const NSInteger kYGRowCount = 1;
     return nil;
 }
 
-#pragma mark - 变更推送 / 延迟写盘
-
-- (void)yg_pushChange {
-    [[NSNotificationCenter defaultCenter] postNotificationName:YGBadgeConfigChangedNotification
-                                                        object:[YGBadgeConfig shared]];
-}
-
-- (void)yg_scheduleSave {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self
-                                             selector:@selector(yg_doSave)
-                                               object:nil];
-    [self performSelector:@selector(yg_doSave) withObject:nil afterDelay:0.6];
-}
-
-- (void)yg_doSave {
-    [[YGBadgeConfig shared] save];
-}
-
-#pragma mark - 变更推送 / 延迟写盘
-
-- (void)yg_pushChange {
-    [[NSNotificationCenter defaultCenter] postNotificationName:YGBadgeConfigChangedNotification
-                                                        object:[YGBadgeConfig shared]];
-}
-
 #pragma mark 我们自己的那一行
 
 - (NSString *)yg_summary {
