@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>enabled</key>
+	<true/>
+	<key>name</key>
+	<string>抖音</string>
+	<key>iconMode</key>
+	<string>douyin</string>
+	<key>iconPath</key>
+	<string></string>
+	<key>pillColor</key>
+	<string>#101010</string>
+	<key>textColor</key>
+	<string>#FFFFFF</string>
+	<key>pillSize</key>
+	<real>1.0</real>
+	<key>cornerRatio</key>
+	<real>0.30</real>
+	<key>shadow</key>
+	<true/>
+	<key>topOffset</key>
+	<real>-1</real>
+	<key>centerX</key>
+	<real>0.5</real>
+</dict>
+</plist>

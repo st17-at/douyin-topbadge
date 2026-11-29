@@ -1,0 +1,57 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  dylib-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld git curl xz-utils
+          ls -la /usr/bin/ld64.lld || ls -la /usr/lib/llvm-*/bin/ld64.lld
+
+      - name: 取 iPhoneOS SDK（只拉一个）
+        id: sdk
+        run: |
+          git clone --depth=1 --filter=blob:none --sparse \
+            https://github.com/theos/sdks.git /tmp/sdkrepo
+          cd /tmp/sdkrepo
+          NAME="$(git ls-tree --name-only HEAD | grep -E '^iPhoneOS[0-9.]+\.sdk$' | sort -V | tail -1)"
+          echo "选中 SDK: $NAME"
+          git sparse-checkout set "$NAME"
+          echo "SDK=/tmp/sdkrepo/$NAME" >> "$GITHUB_OUTPUT"
+          ls "/tmp/sdkrepo/$NAME/System/Library/Frameworks" | head -5
+
+      - name: 编译 dylib
+        run: |
+          SDK='${{ steps.sdk.outputs.SDK }}'
+          mkdir -p dist
+          clang --target=arm64-apple-ios15.0 \
+            -isysroot "$SDK" \
+            -F"$SDK/System/Library/Frameworks" \
+            -I"$SDK/usr/include" \
+            -dynamiclib -fobjc-arc -O2 -fno-modules \
+            -fuse-ld=lld \
+            -Wl,-undefined,dynamic_lookup \
+            -Wl,-platform_version -Wl,ios,15.0,15.0 \
+            -install_name /usr/lib/TweakInject/DouyinTopBadge.dylib \
+            -o dist/DouyinTopBadge.dylib \
+            YGBadgeMain.m YGBadgeConfig.m YGBadgeView.m
+          file dist/DouyinTopBadge.dylib
+
+      - name: 打 deb
+        run: |
+          python3 tools/mkdeb.py build dist/DouyinTopBadge.dylib --out dist --version 1.0.0
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DouyinTopBadge
+          path: dist/*
+          if-no-files-found: error
