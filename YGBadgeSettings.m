@@ -7,7 +7,7 @@
 //    2. 命中「标题=设置 / 类名含 setting」就认作设置页；
 //    3. 把 dataSource / delegate 换成中转对象，原始分组索引完全不变，
 //       我们永远挂在最后一组，转发是零风险的；
-//    4. 在最后一组插 7 行：开关、名称、图标、大小、上下位置、对齐、液态玻璃。
+//    4. 在最后一组插 8 行：开关、名称、图标、大小、圆角、上下位置、对齐、液态玻璃。
 //
 
 #import "YGBadgeSettings.h"
@@ -20,13 +20,14 @@ static const void *kYGCheckedKey = &kYGCheckedKey;
 static NSString *const kYGSectionHeader = @"顶部徽标 · YG";
 static NSString *const kYGSectionFooter = @"拨完立即生效，1 秒后自动写回 plist；重启抖音也不会丢。";
 
-static const NSInteger kYGRowCount = 7;
+static const NSInteger kYGRowCount = 8;
 
 enum {
     kYGRowEnabled = 0,
     kYGRowName,
     kYGRowIcon,
     kYGRowSize,
+    kYGRowCorner,
     kYGRowOffset,
     kYGRowAlign,
     kYGRowGlass,
@@ -259,6 +260,21 @@ enum {
             break;
         }
 
+        case kYGRowCorner: {
+            NSInteger percent = (NSInteger)lround(config.cornerRatio * 100.0);
+            cell.textLabel.text = [NSString stringWithFormat:@"圆角  %ld%%", (long)percent];
+            UISlider *slider = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, 150, 32)];
+            slider.minimumValue = 0.0;
+            slider.maximumValue = 50.0;          // 50% ≈ 完整药丸
+            slider.value = (float)percent;
+            [slider addTarget:self action:@selector(yg_cornerChanged:)
+              forControlEvents:UIControlEventValueChanged];
+            [slider addTarget:self action:@selector(yg_sliderTouchedUp:)
+              forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside];
+            cell.accessoryView = slider;
+            break;
+        }
+
         case kYGRowOffset: {
             cell.textLabel.text = [NSString stringWithFormat:@"上下位置  %+.0f", config.topOffset];
             UISlider *slider = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, 150, 32)];
@@ -358,6 +374,15 @@ enum {
 
     UITableViewCell *cell = [self yg_cellContainingView:sender];
     cell.textLabel.text = [NSString stringWithFormat:@"大小  %.2f", sender.value];
+}
+
+- (void)yg_cornerChanged:(UISlider *)sender {
+    NSInteger percent = (NSInteger)lround(sender.value);
+    [YGBadgeConfig shared].cornerRatio = percent / 100.0;
+    [self yg_pushChange];
+
+    UITableViewCell *cell = [self yg_cellContainingView:sender];
+    cell.textLabel.text = [NSString stringWithFormat:@"圆角  %ld%%", (long)percent];
 }
 
 - (void)yg_offsetChanged:(UISlider *)sender {

@@ -14,7 +14,7 @@ GitHub Actions 上跑通，产物在 `dist/`：
 | 文件 | 字节 | 说明 |
 |---|---|---|
 | `dist/DouyinTopBadge.dylib` | 165,360 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
-| `dist/com.yg.douyintopbadge_1.2.0_iphoneos-arm64.deb` | 49,146 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
+| `dist/com.yg.douyintopbadge_1.3.0_iphoneos-arm64.deb` | 49,146 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
 
 仓库：<https://github.com/st17-at/douyin-topbadge>（私有，`workflow_dispatch` 可手动重跑）
 
@@ -51,6 +51,7 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 | 名称 | 输入框 | 想改成什么字都行，清空就只显示图标 |
 | 图标 | 分段 | 原图标 / 音符 / 无 |
 | 大小 | 滑杆 | 0.60–1.80 |
+| 圆角 | 滑杆 | 0–50%，50% 就是完整药丸 |
 | 上下位置 | 滑杆 | −20 … +60 pt，负数往上顶、正数往下压 |
 | 对齐系统时间 | 开关 | 开＝胶囊竖直中心与系统时间同一行；关＝落到状态栏下面（灵动岛机型建议关） |
 | 液态玻璃 | 开关 | 胶囊底换成材质玻璃，iOS 26 上自动用 `UIGlassEffect`，老系统退到 `SystemUltraThinMaterial` |
@@ -80,7 +81,7 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 ### 路线 1：macOS 一条命令（最稳）
 
 ```bash
-./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.2.0_iphoneos-arm64.deb
+./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.3.0_iphoneos-arm64.deb
 ./build.sh --rootless   # 无根越狱布局 /var/jb/usr/lib/TweakInject
 VERSION=1.0.1 ./build.sh
 ```
@@ -108,9 +109,9 @@ token 需要 `repo` + `workflow` 两个 scope。
 ### A. 越狱（Dopamine / palera1n / unc0ver，走 tweak 注入）
 
 ```bash
-scp dist/com.yg.douyintopbadge_1.2.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
+scp dist/com.yg.douyintopbadge_1.3.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
 ssh root@设备IP
-dpkg -i /var/mobile/com.yg.douyintopbadge_1.2.0_iphoneos-arm64.deb
+dpkg -i /var/mobile/com.yg.douyintopbadge_1.3.0_iphoneos-arm64.deb
 killall -9 Aweme || true
 ```
 
@@ -167,7 +168,7 @@ cp BadgeConfig.plist /var/mobile/Media/DouyinTopBadge/BadgeConfig.plist
 | `pillColor` | string | 胶囊底色，`#RRGGBB` 或 `#RRGGBBAA`，也吃 `#RGB` |
 | `textColor` | string | 文字色；`iconMode = douyin` 时音符主体也用它 |
 | `pillSize` | number | 0.4–2.0，1.0 是原尺寸（胶囊高约 21.5pt） |
-| `cornerRatio` | number | 0–0.5，相对胶囊高度。0.30 是参考图那种，0.5 是完整药丸 |
+| `cornerRatio` | number | 0–0.5，相对胶囊高度；设置页里显示成 0–50% 的滑杆。0.30 是参考图那种，0.5 是完整药丸 |
 | `shadow` | bool | 胶囊投影 |
 | `alignMode` | string | `""` 自动（老机型对齐时间、刘海机型让开）/ `clock` 对齐系统时间 / `below` 放在状态栏下面 |
 | `topOffset` | number | **在落点基础上**的上下微调，单位 pt，默认 0 |
