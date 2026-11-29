@@ -5,6 +5,26 @@
 
 ---
 
+---
+
+## 零、已经编好了
+
+GitHub Actions 上跑通，产物在 `dist/`：
+
+| 文件 | 字节 | 说明 |
+|---|---|---|
+| `dist/DouyinTopBadge.dylib` | 98,528 | arm64 / arm64e，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
+| `dist/com.yg.douyintopbadge_1.0.0_iphoneos-arm64.deb` | 16,560 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
+
+仓库：<https://github.com/st17-at/douyin-topbadge>（私有，`workflow_dispatch` 可手动重跑）
+
+要改代码重新出包：
+
+```bash
+GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
+# 或者本地：./build.sh
+```
+
 ## 一、它怎么工作
 
 | 步骤 | 发生什么 |
@@ -12,7 +32,8 @@
 | dylib 被加载 | `+load` 在主线程注册通知，然后开始尝试挂载 |
 | 挂载 | 拿当前前台 `UIWindowScene`，新建一个 `windowLevel = 状态栏 + 100` 的透明 `UIWindow` |
 | 触摸 | 整个 window `userInteractionEnabled = NO`，手势原样落到抖音，视频照滑 |
-| 绘制 | `YGBadgeView` 在 `drawRect` 里画胶囊：底色 → 图标（抖音音符是贝塞尔路径画的，换任意尺寸都不糊）→ 名称 |
+| 绘制 | `YGBadgeView` 在 `drawRect` 里画胶囊：底色 → 图标 → 名称 |
+| 图标 | `iconMode=app` 时先读抖音 bundle 里的 AppIcon（原图标本尊），读不到就用编进 dylib 的官方图标（180×180 PNG，base64 常驻），两边都拿不到才退回路径画的音符 |
 | 落点 | 灵动岛/刘海机型自动放到状态栏**下面**，老机型（SE 那种）正好塞进状态栏行里居中；`topOffset` 可以强制指定 |
 | 改配置 | 1.5 秒一次的定时器比对 plist 修改时间，变了就重画 |
 
@@ -122,7 +143,7 @@ cp BadgeConfig.plist /var/mobile/Media/DouyinTopBadge/BadgeConfig.plist
 |---|---|---|
 | `enabled` | bool | 总开关，`false` 就不画 |
 | `name` | string | 显示的名字；空字符串则只显示图标 |
-| `iconMode` | string | `douyin` 路径画的音符 / `app` 用抖音自己的图标 / `file` 读 `iconPath` 的 PNG / `none` 不要图标 |
+| `iconMode` | string | **`app`（默认）抖音原图标** / `douyin` 路径画的音符 / `file` 读 `iconPath` 的 PNG / `none` 不要图标 |
 | `iconPath` | string | `iconMode = file` 时的图片路径，PNG 最好（带透明） |
 | `pillColor` | string | 胶囊底色，`#RRGGBB` 或 `#RRGGBBAA`，也吃 `#RGB` |
 | `textColor` | string | 文字色；`iconMode = douyin` 时音符主体也用它 |
@@ -133,6 +154,13 @@ cp BadgeConfig.plist /var/mobile/Media/DouyinTopBadge/BadgeConfig.plist
 | `centerX` | number | 0–1 横向位置，0.5 居中 |
 
 ### 几个现成配方
+
+**要原图标（默认就是这样，写出来只是为了对照）**
+```xml
+<key>iconMode</key><string>app</string>
+<key>pillColor</key><string>#101010</string>
+<key>textColor</key><string>#FFFFFF</string>
+```
 
 **美团那种白底黑字**
 ```xml

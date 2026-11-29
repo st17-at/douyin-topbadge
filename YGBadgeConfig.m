@@ -89,7 +89,7 @@ static NSString *YGText(NSDictionary *d, NSString *key, NSString *fallback) {
 - (void)applyDefaults {
     _enabled     = YES;
     _name        = @"抖音";
-    _iconMode    = @"douyin";
+    _iconMode    = @"app";
     _iconPath    = @"";
     _pillColor   = [UIColor colorWithRed:0.063 green:0.063 blue:0.063 alpha:1.0];  // #101010
     _textColor   = [UIColor whiteColor];

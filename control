@@ -1,6 +1,6 @@
 Package: com.yg.douyintopbadge
 Name: DouyinTopBadge
-Version: 1.0.0
+Version: 1.1.0
 Architecture: iphoneos-arm64
 Description: 抖音顶部徽标 —— 状态栏位置显示 App 图标＋名称，图标、名字、颜色、大小全部可在 plist 里改
 Maintainer: YG
