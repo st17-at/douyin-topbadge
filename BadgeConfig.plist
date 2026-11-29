@@ -20,8 +20,12 @@
 	<real>0.30</real>
 	<key>shadow</key>
 	<true/>
+	<key>alignMode</key>
+	<string></string>
 	<key>topOffset</key>
-	<real>-1</real>
+	<real>0</real>
+	<key>glass</key>
+	<false/>
 	<key>centerX</key>
 	<real>0.5</real>
 </dict>

@@ -13,8 +13,8 @@ GitHub Actions 上跑通，产物在 `dist/`：
 
 | 文件 | 字节 | 说明 |
 |---|---|---|
-| `dist/DouyinTopBadge.dylib` | 115,520 | arm64 / arm64e，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
-| `dist/com.yg.douyintopbadge_1.1.0_iphoneos-arm64.deb` | 32,632 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
+| `dist/DouyinTopBadge.dylib` | 165,360 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
+| `dist/com.yg.douyintopbadge_1.2.0_iphoneos-arm64.deb` | 49,146 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
 
 仓库：<https://github.com/st17-at/douyin-topbadge>（私有，`workflow_dispatch` 可手动重跑）
 
@@ -36,16 +36,35 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 | 图标 | `iconMode=app` 时先读抖音 bundle 里的 AppIcon（原图标本尊），读不到就用编进 dylib 的官方图标（180×180 PNG，base64 常驻），两边都拿不到才退回路径画的音符 |
 | 落点 | 灵动岛/刘海机型自动放到状态栏**下面**，老机型（SE 那种）正好塞进状态栏行里居中；`topOffset` 可以强制指定 |
 | 改配置 | 1.5 秒一次的定时器比对 plist 修改时间，变了就重画 |
+| 设置页 | 在 `UITableView.layoutSubviews` 上嗅探宿主控制器，命中设置页就把 dataSource/delegate 换成中转对象，最后多挂一组 |
+| 液态玻璃 | 胶囊底换成 `UIVisualEffectView`，圆角裁剪成同形状；图标和文字在它上面单独一层，所以不会被玻璃盖住 |
 
 **不 hook 抖音任何类**，不改它的视图层级，只多挂一个自己的窗口——这也是为什么它对风控几乎没暴露面。
 
-## 二、文件
+## 二、调节项就在抖音设置页里
+
+打开 **抖音 → 我 → 右上角设置**，最下面多出一组「顶部徽标 · YG」：
+
+| 行 | 控件 | 作用 |
+|---|---|---|
+| 顶部徽标 | 开关 | 总开关 |
+| 名称 | 输入框 | 想改成什么字都行，清空就只显示图标 |
+| 图标 | 分段 | 原图标 / 音符 / 无 |
+| 大小 | 滑杆 | 0.60–1.80 |
+| 上下位置 | 滑杆 | −20 … +60 pt，负数往上顶、正数往下压 |
+| 对齐系统时间 | 开关 | 开＝胶囊竖直中心与系统时间同一行；关＝落到状态栏下面（灵动岛机型建议关） |
+| 液态玻璃 | 开关 | 胶囊底换成材质玻璃，iOS 26 上自动用 `UIGlassEffect`，老系统退到 `SystemUltraThinMaterial` |
+
+拨完 0.6 秒自动写回 plist，重启抖音也不会丢。注入方式跟 DouyinBlur 一样是「数据源中转」，不依赖类名：抖音改版换了类名也能命中。
+
+## 三、文件
 
 | 文件 | 作用 |
 |---|---|
 | `YGBadgeMain.m` | 入口。`+load` + 构造函数双保险；找场景、建窗口、前后台重建、配置热重载 |
 | `YGBadgeView.h/.m` | 全部绘制：胶囊、抖音音符路径、App 图标、文字、自动落点 |
-| `YGBadgeConfig.h/.m` | 读 plist、颜色解析、修改时间比对 |
+| `YGBadgeConfig.h/.m` | 单例配置：读 plist、颜色解析、写回、修改时间比对 |
+| `YGBadgeSettings.h/.m` | 抖音设置页注入：数据源中转 + 7 行控件 |
 | `BadgeConfig.plist` | 示例配置，覆盖进去就能用 |
 | `DouyinTopBadge.plist` | 注入过滤：只认 `com.ss.iphone.ugc.Aweme` |
 | `build.sh` | 一条命令：编 dylib → 签名 → 打 deb |
@@ -54,14 +73,14 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 | `Makefile` / `control` | 有 Theos 的人直接 `make package` |
 | `.github/workflows/build.yml` | 推到 GitHub 就自动编出 dylib + deb |
 
-## 三、编译
+## 四、编译
 
 > 这台 iPhone 上没有 clang / make / Theos，**在手机上编不出来**。下面三条路都能出 dylib。
 
 ### 路线 1：macOS 一条命令（最稳）
 
 ```bash
-./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.1.0_iphoneos-arm64.deb
+./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.2.0_iphoneos-arm64.deb
 ./build.sh --rootless   # 无根越狱布局 /var/jb/usr/lib/TweakInject
 VERSION=1.0.1 ./build.sh
 ```
@@ -84,14 +103,14 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 
 token 需要 `repo` + `workflow` 两个 scope。
 
-## 四、安装
+## 五、安装
 
 ### A. 越狱（Dopamine / palera1n / unc0ver，走 tweak 注入）
 
 ```bash
-scp dist/com.yg.douyintopbadge_1.1.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
+scp dist/com.yg.douyintopbadge_1.2.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
 ssh root@设备IP
-dpkg -i /var/mobile/com.yg.douyintopbadge_1.1.0_iphoneos-arm64.deb
+dpkg -i /var/mobile/com.yg.douyintopbadge_1.2.0_iphoneos-arm64.deb
 killall -9 Aweme || true
 ```
 
@@ -118,7 +137,7 @@ cd work && zip -qr ../Douyin-badge.ipa Payload
 
 App Store 下的包是加密的（AppCrypt），重签前需要一份已解密的 IPA。
 
-## 五、配置
+## 六、配置
 
 dylib 按顺序找第一个存在的文件，读到就用它：
 
@@ -150,7 +169,9 @@ cp BadgeConfig.plist /var/mobile/Media/DouyinTopBadge/BadgeConfig.plist
 | `pillSize` | number | 0.4–2.0，1.0 是原尺寸（胶囊高约 21.5pt） |
 | `cornerRatio` | number | 0–0.5，相对胶囊高度。0.30 是参考图那种，0.5 是完整药丸 |
 | `shadow` | bool | 胶囊投影 |
-| `topOffset` | number | 距屏幕顶多少 pt，单位已按屏宽缩放；`-1` 表示自动 |
+| `alignMode` | string | `""` 自动（老机型对齐时间、刘海机型让开）/ `clock` 对齐系统时间 / `below` 放在状态栏下面 |
+| `topOffset` | number | **在落点基础上**的上下微调，单位 pt，默认 0 |
+| `glass` | bool | 液态玻璃底 |
 | `centerX` | number | 0–1 横向位置，0.5 居中 |
 
 ### 几个现成配方
@@ -184,13 +205,15 @@ cp BadgeConfig.plist /var/mobile/Media/DouyinTopBadge/BadgeConfig.plist
 <key>topOffset</key><real>52</real>
 ```
 
-## 六、排错
+## 七、排错
 
 | 现象 | 先看 |
 |---|---|
 | 什么都没有 | 控制台看 `[DouyinTopBadge] 已挂载` 有没有打印：`log stream --predicate 'eventMessage CONTAINS "DouyinTopBadge"'` |
 | 打不到日志、也没徽标 | dylib 根本没被加载。越狱检查 `dpkg -l | grep douyin`；TrollFools 里确认注入成功 |
 | 徽标出来但挡住内容 | 调 `topOffset`，或者把 `pillSize` 压到 0.8 |
+| 设置页没有那一组 | 抖音版本把设置页换成了非 UITableView（SwiftUI 列表）就嗅探不到；此时改用 plist 调，功能完全一样 |
+| 玻璃开关拨了没变化 | 检查是否同时开着「顶部徽标」；玻璃在纯色背景上本来就看不明显，动一下页面再看 |
 | 灵动岛上被岛挡住 | 默认就是自动让开的；如果机型判断偏了，直接写死 `topOffset` |
 | 改了 plist 没反应 | 路径不在候选列表里，或 plist 语法坏了（`plutil -lint` 一下）；实在不行重开抖音 |
 | 侧滑/返回失效 | 不该发生——window 是 `userInteractionEnabled = NO`。如果真遇到，把 `windowLevel` 降到 `Normal + 1` |
