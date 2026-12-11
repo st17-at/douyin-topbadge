@@ -47,7 +47,7 @@ jobs:
 
       - name: 打 deb
         run: |
-          python3 tools/mkdeb.py build dist/DouyinTopBadge.dylib --out dist --version 1.4.0
+          python3 tools/mkdeb.py build dist/DouyinTopBadge.dylib --out dist --version 1.4.1
           ls -la dist
 
       - uses: actions/upload-artifact@v4

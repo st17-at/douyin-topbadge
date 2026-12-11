@@ -94,18 +94,31 @@ static NSString *YGText(NSDictionary *d, NSString *key, NSString *fallback) {
     return instance;
 }
 
-+ (NSArray<NSString *> *)candidatePaths {
++ (NSString *)containerPath {
+    // 抖音自己的容器，沙盒内一定可写；卸载抖音才会没
+    return [NSHomeDirectory() stringByAppendingPathComponent:
+            @"Library/Preferences/com.yg.douyintopbadge.plist"];
+}
+
++ (NSArray<NSString *> *)mirrorPaths {
+    // 顺手镜像一份到外面的共享目录，方便 Filza 直接改；写不进去就算了
     return @[
-        // 越狱：Filza 直接改这个，也是设置页默认写回的位置
         @"/var/mobile/Library/Preferences/com.yg.douyintopbadge.plist",
-        // 无根越狱
         @"/var/jb/var/mobile/Library/Preferences/com.yg.douyintopbadge.plist",
-        @"/Library/Application Support/DouyinTopBadge/BadgeConfig.plist",
-        // TrollStore / 侧载：共享可写目录
         @"/var/mobile/Media/DouyinTopBadge/BadgeConfig.plist",
-        @"/var/mobile/Documents/DouyinTopBadge.plist",
     ];
 }
+
++ (NSArray<NSString *> *)candidatePaths {
+    // 读的时候第一个存在的说了算：容器是权威，其余是手写/迁移用
+    NSMutableArray *paths = [NSMutableArray arrayWithObject:[self containerPath]];
+    [paths addObjectsFromArray:[self mirrorPaths]];
+    [paths addObject:@"/Library/Application Support/DouyinTopBadge/BadgeConfig.plist"];
+    [paths addObject:@"/var/mobile/Documents/DouyinTopBadge.plist"];
+    return paths;
+}
+
+
 
 #pragma mark - 默认值
 
@@ -139,6 +152,7 @@ static NSString *YGText(NSDictionary *d, NSString *key, NSString *fallback) {
         [self applyDictionary:dict];
         _sourcePath = path;
         _stamp = [self modificationDateOf:path];
+        NSLog(@"[DouyinTopBadge] 读取配置：%@", path);
         break;
     }
 }
@@ -226,35 +240,59 @@ static NSString *YGText(NSDictionary *d, NSString *key, NSString *fallback) {
     };
 }
 
-- (NSArray<NSString *> *)writeOrder {
-    NSMutableArray *order = [NSMutableArray array];
-    if (_sourcePath.length > 0) [order addObject:_sourcePath];
-    for (NSString *path in [YGBadgeConfig candidatePaths]) {
-        if (![order containsObject:path]) [order addObject:path];
+/// 真正落盘：先建目录，再序列化成 plist，出错把原因打进控制台
+- (BOOL)writeDictionary:(NSDictionary *)dict toPath:(NSString *)path {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *dir = [path stringByDeletingLastPathComponent];
+
+    if (dir.length > 0 && ![fm fileExistsAtPath:dir]) {
+        NSError *dirError = nil;
+        if (![fm createDirectoryAtPath:dir
+           withIntermediateDirectories:YES
+                            attributes:nil
+                                 error:&dirError]) {
+            NSLog(@"[DouyinTopBadge] 建目录失败 %@：%@", dir, dirError.localizedDescription);
+            return NO;
+        }
     }
-    return order;
+
+    NSError *serializeError = nil;
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:dict
+                                                              format:NSPropertyListXMLFormat_v1_0
+                                                             options:0
+                                                               error:&serializeError];
+    if (!data) {
+        NSLog(@"[DouyinTopBadge] 序列化失败：%@", serializeError.localizedDescription);
+        return NO;
+    }
+
+    NSError *writeError = nil;
+    if ([data writeToFile:path options:NSDataWritingAtomic error:&writeError]) return YES;
+
+    NSLog(@"[DouyinTopBadge] 写 %@ 失败：%@", path, writeError.localizedDescription);
+    return NO;
 }
 
 - (BOOL)save {
-    NSFileManager *fm = [NSFileManager defaultManager];
     NSDictionary *dict = [self dictionaryRepresentation];
 
-    for (NSString *path in [self writeOrder]) {
-        NSString *dir = [path stringByDeletingLastPathComponent];
-        if (dir.length > 0) {
-            [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
-        }
-        // 先探一下写权限，免得写一半留下空文件
-        if (![fm isWritableFileAtPath:dir] && ![fm fileExistsAtPath:path]) continue;
-
-        if ([dict writeToFile:path atomically:YES]) {
-            if (![_sourcePath isEqualToString:path]) _sourcePath = [path copy];
-            _stamp = [self modificationDateOf:path];
-            return YES;
-        }
+    // 权威副本：容器里，沙盒一定放行
+    NSString *container = [YGBadgeConfig containerPath];
+    BOOL ok = [self writeDictionary:dict toPath:container];
+    if (ok) {
+        _sourcePath = [container copy];
+        _stamp = [self modificationDateOf:container];
     }
-    NSLog(@"[DouyinTopBadge] 配置写回失败：没有可写目录");
-    return NO;
+
+    // 镜像：给 Filza / 手动改留一份，失败不影响
+    for (NSString *mirror in [YGBadgeConfig mirrorPaths]) {
+        if ([self writeDictionary:dict toPath:mirror]) break;
+    }
+
+    if (!ok) {
+        NSLog(@"[DouyinTopBadge] 配置没能写进容器：%@", container);
+    }
+    return ok;
 }
 
 - (void)commit {

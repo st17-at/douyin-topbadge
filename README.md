@@ -13,8 +13,8 @@ GitHub Actions 上跑通，产物在 `dist/`：
 
 | 文件 | 字节 | 说明 |
 |---|---|---|
-| `dist/DouyinTopBadge.dylib` | 165,360 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
-| `dist/com.yg.douyintopbadge_1.3.0_iphoneos-arm64.deb` | 49,146 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
+| `dist/DouyinTopBadge.dylib` | 171,208 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
+| `dist/com.yg.douyintopbadge_1.4.0_iphoneos-arm64.deb` | 53,604 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
 
 仓库：<https://github.com/st17-at/douyin-topbadge>（私有，`workflow_dispatch` 可手动重跑）
 
@@ -41,22 +41,36 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 
 **不 hook 抖音任何类**，不改它的视图层级，只多挂一个自己的窗口——这也是为什么它对风控几乎没暴露面。
 
-## 二、调节项就在抖音设置页里
+## 二、调节项在二级页里
 
-打开 **抖音 → 我 → 右上角设置**，最下面多出一组「顶部徽标 · YG」：
+打开 **抖音 → 我 → 右上角设置**，最下面多一组「顶部徽标 · YG」，只有一行入口，右边会显示当前状态（`抖音 · 1.00×`）。点进去是我们自己的二级页，分三组：
 
-| 行 | 控件 | 作用 |
+**基本**
+
+| 行 | 控件 | 说明 |
 |---|---|---|
-| 顶部徽标 | 开关 | 总开关 |
-| 名称 | 输入框 | 想改成什么字都行，清空就只显示图标 |
+| 显示徽标 | 开关 | 总开关 |
+| 名称 | 输入框 | 清空就只显示图标 |
 | 图标 | 分段 | 原图标 / 音符 / 无 |
-| 大小 | 滑杆 | 0.60–1.80 |
-| 圆角 | 滑杆 | 0–50%，50% 就是完整药丸 |
-| 上下位置 | 滑杆 | −20 … +60 pt，负数往上顶、正数往下压 |
-| 对齐系统时间 | 开关 | 开＝胶囊竖直中心与系统时间同一行；关＝落到状态栏下面（灵动岛机型建议关） |
-| 液态玻璃 | 开关 | 胶囊底换成材质玻璃，iOS 26 上自动用 `UIGlassEffect`，老系统退到 `SystemUltraThinMaterial` |
 
-拨完 0.6 秒自动写回 plist，重启抖音也不会丢。注入方式跟 DouyinBlur 一样是「数据源中转」，不依赖类名：抖音改版换了类名也能命中。
+**尺寸与位置**
+
+| 行 | 控件 | 范围 |
+|---|---|---|
+| 大小 | 滑杆 | 0.60 – 1.80 |
+| 圆角 | 滑杆 | 0 – 50%（按胶囊高度算，50% 是完整药丸） |
+| 上下位置 | 滑杆 | −20 … +60 pt |
+| 对齐系统时间 | 开关 | 开＝与系统时间同一水平中心；关＝落到状态栏下面 |
+
+**外观**
+
+| 行 | 控件 | 说明 |
+|---|---|---|
+| 液态玻璃 | 开关 | `UIGlassEffect`（iOS 26）/ 材质模糊（更早） |
+| 胶囊底色 | 点了弹系统取色盘 | 右边带色块和 #RRGGBB |
+| 文字颜色 | 同上 | 抖音音符模式下主体也吃这个色 |
+
+拨完 0.6 秒自动写回 plist，退出页面时再强制写一次，重启抖音也不会丢。
 
 ## 三、文件
 
@@ -81,7 +95,7 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 ### 路线 1：macOS 一条命令（最稳）
 
 ```bash
-./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.3.0_iphoneos-arm64.deb
+./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.4.0_iphoneos-arm64.deb
 ./build.sh --rootless   # 无根越狱布局 /var/jb/usr/lib/TweakInject
 VERSION=1.0.1 ./build.sh
 ```
@@ -109,9 +123,9 @@ token 需要 `repo` + `workflow` 两个 scope。
 ### A. 越狱（Dopamine / palera1n / unc0ver，走 tweak 注入）
 
 ```bash
-scp dist/com.yg.douyintopbadge_1.3.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
+scp dist/com.yg.douyintopbadge_1.4.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
 ssh root@设备IP
-dpkg -i /var/mobile/com.yg.douyintopbadge_1.3.0_iphoneos-arm64.deb
+dpkg -i /var/mobile/com.yg.douyintopbadge_1.4.0_iphoneos-arm64.deb
 killall -9 Aweme || true
 ```
 
