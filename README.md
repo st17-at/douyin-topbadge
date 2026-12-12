@@ -13,8 +13,8 @@ GitHub Actions 上跑通，产物在 `dist/`：
 
 | 文件 | 字节 | 说明 |
 |---|---|---|
-| `dist/DouyinTopBadge.dylib` | 171,840 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
-| `dist/com.yg.douyintopbadge_1.4.1_iphoneos-arm64.deb` | 53,900 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
+| `dist/DouyinTopBadge.dylib` | 172,712 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
+| `dist/com.yg.douyintopbadge_1.5.0_iphoneos-arm64.deb` | 54,526 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
 
 仓库：<https://github.com/st17-at/douyin-topbadge>（私有，`workflow_dispatch` 可手动重跑）
 
@@ -30,13 +30,13 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 | 步骤 | 发生什么 |
 |---|---|
 | dylib 被加载 | `+load` 在主线程注册通知，然后开始尝试挂载 |
-| 挂载 | 拿当前前台 `UIWindowScene`，新建一个 `windowLevel = 状态栏 + 100` 的透明 `UIWindow` |
+| 挂载 | 拿当前前台 `UIWindowScene`，新建一个 `windowLevel = Normal + 1` 的透明 `YGBadgeWindow`；`hitTest` 直接返回 nil，任何系统弹层（相册、菜单）都在它上面 |
 | 触摸 | 整个 window `userInteractionEnabled = NO`，手势原样落到抖音，视频照滑 |
 | 绘制 | `YGBadgeView` 在 `drawRect` 里画胶囊：底色 → 图标 → 名称 |
 | 图标 | `iconMode=app` 时先读抖音 bundle 里的 AppIcon（原图标本尊），读不到就用编进 dylib 的官方图标（180×180 PNG，base64 常驻），两边都拿不到才退回路径画的音符 |
 | 落点 | 灵动岛/刘海机型自动放到状态栏**下面**，老机型（SE 那种）正好塞进状态栏行里居中；`topOffset` 可以强制指定 |
 | 改配置 | 1.5 秒一次的定时器比对 plist 修改时间，变了就重画 |
-| 设置页 | 在 `UITableView.layoutSubviews` 上嗅探宿主控制器，命中设置页就把 dataSource/delegate 换成中转对象，最后多挂一组 |
+| 设置页 | 在 `UIViewController.viewDidAppear` 上嗅探（下一个 runloop 才动手），命中设置页就把 dataSource/delegate 换成中转对象，多挂一行入口。**不在 `layoutSubviews` 里做任何事**——那会在布局中途回调 dataSource，相册这类边加载边切主线程的页面会被拖死 |
 | 液态玻璃 | 胶囊底换成 `UIVisualEffectView`，圆角裁剪成同形状；图标和文字在它上面单独一层，所以不会被玻璃盖住 |
 
 **不 hook 抖音任何类**，不改它的视图层级，只多挂一个自己的窗口——这也是为什么它对风控几乎没暴露面。
@@ -95,7 +95,7 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 ### 路线 1：macOS 一条命令（最稳）
 
 ```bash
-./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.4.1_iphoneos-arm64.deb
+./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.5.0_iphoneos-arm64.deb
 ./build.sh --rootless   # 无根越狱布局 /var/jb/usr/lib/TweakInject
 VERSION=1.0.1 ./build.sh
 ```
@@ -123,9 +123,9 @@ token 需要 `repo` + `workflow` 两个 scope。
 ### A. 越狱（Dopamine / palera1n / unc0ver，走 tweak 注入）
 
 ```bash
-scp dist/com.yg.douyintopbadge_1.4.1_iphoneos-arm64.deb root@设备IP:/var/mobile/
+scp dist/com.yg.douyintopbadge_1.5.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
 ssh root@设备IP
-dpkg -i /var/mobile/com.yg.douyintopbadge_1.4.1_iphoneos-arm64.deb
+dpkg -i /var/mobile/com.yg.douyintopbadge_1.5.0_iphoneos-arm64.deb
 killall -9 Aweme || true
 ```
 

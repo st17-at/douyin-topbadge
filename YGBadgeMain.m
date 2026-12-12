@@ -2,12 +2,16 @@
 //  YGBadgeMain.m
 //  DouyinTopBadge
 //
-//  入口三个约束（跟 DouyinBlur 一致）：
-//    1. 不依赖 Logos / substrate —— 一个 dylib 就够，TrollStore / TrollFools 注入也能跑
-//    2. 不用 constructor 当唯一入口 —— 主入口是 ObjC +load，镜像加载后 runtime 一定调它
-//    3. 只在 UIViewController 的 viewDidAppear 上嗅探设置页，不碰 layoutSubviews
-//       （v1.4.x 用 UITableView 的 layoutSubviews 嗅探，会在布局中途去问 dataSource
-//         要 numberOfSections，相册这种一边加载缩略图一边切主线程的页面会被拖死）
+//  两个教训都写在这儿，别再踩：
+//
+//  1. 不用第二个 UIWindow。
+//     v1.4.x 用一个 windowLevel 很高的 UIWindow 装徽标，结果打开系统相册时整个页面卡死：
+//     多出来的窗口会被 iOS 当成"可以承载弹出的窗口"，且那层带玻璃的视图一直在采别人的画面。
+//     现在徽标是直接挂在 App 自己 keyWindow 的 rootViewController.view 上——
+//     系统弹层天然盖在它上面，我们也不会被卷进任何呈现流程。
+//
+//  2. 不用 UITableView 的 layoutSubviews 找设置页（v1.5.0 已改）。
+//     在布局中途回调 dataSource 会死锁。
 //
 
 #import <UIKit/UIKit.h>
@@ -17,28 +21,11 @@
 #import "YGBadgeSettings.h"
 #import "YGBadgeView.h"
 
-static UIWindow    *YGWindow = nil;
-static YGBadgeView *YGView   = nil;
-static NSTimer     *YGWatch  = nil;
+static YGBadgeView *YGView  = nil;
+static NSTimer     *YGWatch = nil;
 
 static BOOL YGAppearanceHookInstalled = NO;
 static IMP  YGOrigViewDidAppear = NULL;
-
-#pragma mark - 只做一件事的窗口：画徽标，绝不接触摸
-
-@interface YGBadgeWindow : UIWindow
-@end
-
-@implementation YGBadgeWindow
-
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    return nil;          // 连 hitTest 都不进，触摸一定落到下面的窗口
-}
-
-- (BOOL)canBecomeKeyWindow { return NO; }
-- (BOOL)canBecomeFocused { return NO; }
-
-@end
 
 #pragma mark - 设置页嗅探
 
@@ -69,69 +56,63 @@ static void YGInstallAppearanceHook(void) {
     YGOrigViewDidAppear = method_setImplementation(method, (IMP)YGViewDidAppearHook);
 }
 
-#pragma mark - 找场景
+#pragma mark - 找 key window
 
-static UIWindowScene *YGForegroundScene(void) {
+static UIWindow *YGKeyWindow(void) {
     UIApplication *app = [UIApplication sharedApplication];
-    UIWindowScene *fallback = nil;
 
-    for (UIScene *scene in app.connectedScenes) {
-        if (![scene isKindOfClass:UIWindowScene.class]) continue;
-        UIWindowScene *windowScene = (UIWindowScene *)scene;
-        if (windowScene.activationState == UISceneActivationStateForegroundActive) {
-            return windowScene;
+    if (@available(iOS 13.0, *)) {
+        for (UIScene *scene in app.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            UIWindowScene *windowScene = (UIWindowScene *)scene;
+            if (windowScene.activationState != UISceneActivationStateForegroundActive &&
+                windowScene.activationState != UISceneActivationStateForegroundInactive) {
+                continue;
+            }
+            for (UIWindow *window in windowScene.windows) {
+                if (window.isKeyWindow && window.rootViewController) return window;
+            }
+            for (UIWindow *window in windowScene.windows) {
+                if (window.rootViewController) return window;
+            }
         }
-        if (!fallback) fallback = windowScene;
     }
-    return fallback;
+    return app.keyWindow;
 }
 
-#pragma mark - 装窗口
+#pragma mark - 挂徽标
 
-static BOOL YGInstallBadge(void) {
-    if (YGWindow) {
-        YGWindow.hidden = NO;
-        return YES;
+static void YGAttachBadge(void) {
+    UIWindow *keyWindow = YGKeyWindow();
+    UIView *host = keyWindow.rootViewController.view;
+    if (!host) return;
+
+    if (!YGView) {
+        YGView = [[YGBadgeView alloc] initWithFrame:host.bounds];
+        YGView.config = [YGBadgeConfig shared];
     }
 
-    UIWindowScene *scene = YGForegroundScene();
-    if (!scene) return NO;
+    if (YGView.superview == host) return;      // 已经挂好了
 
-    YGBadgeWindow *window = [[YGBadgeWindow alloc] initWithWindowScene:scene];
-    window.frame = scene.coordinateSpace.bounds;
-    // 只比抖音自己的窗口高一层：系统弹出的相册/菜单在更高层，会盖住我们，
-    // 既不会有一层玻璃在别人画面上一直采背景，也不会挡住系统交互
-    window.windowLevel = UIWindowLevelNormal + 1.0;
-    window.backgroundColor = [UIColor clearColor];
-    window.userInteractionEnabled = NO;
-    window.rootViewController = [[UIViewController alloc] init];
-    window.rootViewController.view.backgroundColor = [UIColor clearColor];
-    window.rootViewController.view.userInteractionEnabled = NO;
+    [YGView removeFromSuperview];
+    YGView.frame = host.bounds;
+    YGView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [host addSubview:YGView];
+    [YGView refresh];
 
-    YGBadgeView *view = [[YGBadgeView alloc] initWithFrame:window.bounds];
-    view.config = [YGBadgeConfig shared];
-    [window.rootViewController.view addSubview:view];
-
-    // 只显示，不 makeKeyWindow —— 抖音自己的 window 仍然是 key
-    window.hidden = NO;
-
-    YGWindow = window;
-    YGView = view;
-    [view refresh];
-
-    NSLog(@"[DouyinTopBadge] 已挂载：name=%@ icon=%@ config=%@",
-          view.config.name, view.config.iconMode,
-          view.config.sourcePath.length ? view.config.sourcePath : @"(默认值)");
-    return YES;
+    NSLog(@"[DouyinTopBadge] 已挂载到 %@，config=%@",
+          NSStringFromClass(keyWindow.class),
+          YGView.config.sourcePath.length ? YGView.config.sourcePath : @"(默认值)");
 }
 
-static void YGRetryInstall(int attempt) {
-    if (YGWindow || attempt > 60) return;
-    if (YGInstallBadge()) return;
+/// 抖音换场景 / 换根控制器的窗口重建后要重新挂，重试到挂上为止
+static void YGRetryAttach(int attempt) {
+    YGAttachBadge();
+    if (YGView.superview || attempt > 60) return;
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        YGRetryInstall(attempt + 1);
+        YGRetryAttach(attempt + 1);
     });
 }
 
@@ -143,6 +124,9 @@ static void YGStartWatching(void) {
     YGWatch = [NSTimer scheduledTimerWithTimeInterval:1.5
                                               repeats:YES
                                                 block:^(NSTimer *timer) {
+        // 抖音某些页面会重建视图树，徽标掉了就补回去
+        YGAttachBadge();
+
         YGBadgeConfig *config = [YGBadgeConfig shared];
         if (![config reloadIfChanged]) return;
 
@@ -155,15 +139,10 @@ static void YGStartWatching(void) {
 #pragma mark - 前后台
 
 static void YGHandleActivation(void) {
-    if (YGWindow && YGWindow.windowScene == nil) {
-        YGWindow.hidden = YES;
-        YGWindow = nil;
-        YGView = nil;
-    }
-
     [[YGBadgeConfig shared] reloadIfChanged];
+    if (YGView) YGView.config = [YGBadgeConfig shared];
     [YGView refresh];
-    YGRetryInstall(0);
+    YGRetryAttach(0);
 }
 
 #pragma mark - 主入口：+load
@@ -181,7 +160,7 @@ static void YGHandleActivation(void) {
             [center addObserverForName:UIApplicationDidFinishLaunchingNotification
                                 object:nil queue:nil
                             usingBlock:^(NSNotification *note) {
-                YGRetryInstall(0);
+                YGRetryAttach(0);
             }];
 
             [center addObserverForName:UIApplicationDidBecomeActiveNotification
@@ -193,18 +172,19 @@ static void YGHandleActivation(void) {
             [center addObserverForName:UISceneDidActivateNotification
                                 object:nil queue:nil
                             usingBlock:^(NSNotification *note) {
-                YGRetryInstall(0);
+                YGRetryAttach(0);
             }];
 
             [center addObserverForName:YGBadgeConfigChangedNotification
                                 object:nil queue:nil
                             usingBlock:^(NSNotification *note) {
+                if (YGView) YGView.config = [YGBadgeConfig shared];
                 [YGView refresh];
             }];
 
             YGInstallAppearanceHook();
             YGStartWatching();
-            YGRetryInstall(0);
+            YGRetryAttach(0);
         });
     }
 }
@@ -218,7 +198,7 @@ static void YGBadgeConstructor(void) {
     @autoreleasepool {
         dispatch_async(dispatch_get_main_queue(), ^{
             YGInstallAppearanceHook();
-            YGRetryInstall(0);
+            YGRetryAttach(0);
         });
     }
 }
