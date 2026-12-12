@@ -13,6 +13,10 @@
 //  2. 不用 UITableView 的 layoutSubviews 找设置页（v1.5.0 已改）。
 //     在布局中途回调 dataSource 会死锁。
 //
+//  3. 只要 App 弹出自己的页面（相册、相机、分享面板、任何 modal），徽标立刻隐藏。
+//     隐藏的视图不参与合成，玻璃层也就不会去采别人的画面——相册那套页面本身很重，
+//     少一层东西就少一份风险。
+//
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
@@ -27,6 +31,8 @@ static NSTimer     *YGWatch = nil;
 static BOOL YGAppearanceHookInstalled = NO;
 static IMP  YGOrigViewDidAppear = NULL;
 
+static void YGUpdateVisibility(void);
+
 #pragma mark - 设置页嗅探
 
 static void YGViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated) {
@@ -40,6 +46,7 @@ static void YGViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated)
         UIViewController *vc = weakVC;
         if (!vc || !vc.isViewLoaded) return;
         [[YGBadgeSettings shared] inspectViewController:vc];
+        YGUpdateVisibility();
     });
 }
 
@@ -103,6 +110,41 @@ static void YGAttachBadge(void) {
     NSLog(@"[DouyinTopBadge] 已挂载到 %@，config=%@",
           NSStringFromClass(keyWindow.class),
           YGView.config.sourcePath.length ? YGView.config.sourcePath : @"(默认值)");
+
+    YGUpdateVisibility();
+}
+
+#pragma mark - 系统页面出现时隐藏徽标
+
+/// 最上层被 present 出来的控制器（一层层往里找），没有就返回 nil
+static UIViewController *YGTopPresented(void) {
+    UIWindow *keyWindow = YGKeyWindow();
+    UIViewController *presented = keyWindow.rootViewController.presentedViewController;
+    UIViewController *top = nil;
+    NSInteger guard = 0;
+    while (presented && guard++ < 6) {
+        top = presented;
+        presented = presented.presentedViewController;
+    }
+    return top;
+}
+
+static void YGUpdateVisibility(void) {
+    if (!YGView) return;
+
+    UIViewController *top = YGTopPresented();
+    BOOL systemPage = (top != nil);
+    // 我们自己的二级页是 push 进导航栈的，不会命中；万一是 modal 弹出来的就放行
+    if (systemPage && [top isKindOfClass:NSClassFromString(@"YGBadgePanelController")]) {
+        systemPage = NO;
+    }
+
+    BOOL shouldHide = systemPage;
+    if (YGView.hidden == shouldHide) return;
+
+    YGView.hidden = shouldHide;
+    NSLog(@"[DouyinTopBadge] 徽标%@（%@）", shouldHide ? @"隐藏" : @"恢复",
+          top ? NSStringFromClass(top.class) : @"前台");
 }
 
 /// 抖音换场景 / 换根控制器的窗口重建后要重新挂，重试到挂上为止
@@ -124,8 +166,9 @@ static void YGStartWatching(void) {
     YGWatch = [NSTimer scheduledTimerWithTimeInterval:1.5
                                               repeats:YES
                                                 block:^(NSTimer *timer) {
-        // 抖音某些页面会重建视图树，徽标掉了就补回去
+        // 抖音某些页面会重建视图树，徽标掉了就补回去；顺手按顶层页面决定显隐
         YGAttachBadge();
+        YGUpdateVisibility();
 
         YGBadgeConfig *config = [YGBadgeConfig shared];
         if (![config reloadIfChanged]) return;
@@ -173,6 +216,12 @@ static void YGHandleActivation(void) {
                                 object:nil queue:nil
                             usingBlock:^(NSNotification *note) {
                 YGRetryAttach(0);
+            }];
+
+            [center addObserverForName:UIApplicationDidEnterBackgroundNotification
+                                object:nil queue:nil
+                            usingBlock:^(NSNotification *note) {
+                YGUpdateVisibility();
             }];
 
             [center addObserverForName:YGBadgeConfigChangedNotification

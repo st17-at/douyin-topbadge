@@ -13,8 +13,8 @@ GitHub Actions 上跑通，产物在 `dist/`：
 
 | 文件 | 字节 | 说明 |
 |---|---|---|
-| `dist/DouyinTopBadge.dylib` | 172,712 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
-| `dist/com.yg.douyintopbadge_1.5.0_iphoneos-arm64.deb` | 54,526 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
+| `dist/DouyinTopBadge.dylib` | 171,912 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
+| `dist/com.yg.douyintopbadge_1.6.0_iphoneos-arm64.deb` | 54,282 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
 
 仓库：<https://github.com/st17-at/douyin-topbadge>（私有，`workflow_dispatch` 可手动重跑）
 
@@ -30,7 +30,7 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 | 步骤 | 发生什么 |
 |---|---|
 | dylib 被加载 | `+load` 在主线程注册通知，然后开始尝试挂载 |
-| 挂载 | 拿当前前台 `UIWindowScene`，新建一个 `windowLevel = Normal + 1` 的透明 `YGBadgeWindow`；`hitTest` 直接返回 nil，任何系统弹层（相册、菜单）都在它上面 |
+| 挂载 | **不开新窗口**：拿 App 自己的 keyWindow，把徽标视图直接加在 `rootViewController.view` 上。系统弹层（相册、菜单）天然盖在它上面，也彻底避开了"多一个窗口被 iOS 当成呈现承载者"导致的卡死 |
 | 触摸 | 整个 window `userInteractionEnabled = NO`，手势原样落到抖音，视频照滑 |
 | 绘制 | `YGBadgeView` 在 `drawRect` 里画胶囊：底色 → 图标 → 名称 |
 | 图标 | `iconMode=app` 时先读抖音 bundle 里的 AppIcon（原图标本尊），读不到就用编进 dylib 的官方图标（180×180 PNG，base64 常驻），两边都拿不到才退回路径画的音符 |
@@ -43,7 +43,7 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 
 ## 二、调节项在二级页里
 
-打开 **抖音 → 我 → 右上角设置**，最下面多一组「顶部徽标 · YG」，只有一行入口，右边会显示当前状态（`抖音 · 1.00×`）。点进去是我们自己的二级页，分三组：
+打开 **抖音 → 我 → 右上角设置**，设置列表**最后一组的末尾**会多一行「顶部徽标」——跟「隐私设置」「账号与安全」这些同一级、同一个列表里，不是另外挂一组第三方插件。右边显示当前状态（`抖音 · 1.00×`），点进去是二级页：
 
 **基本**
 
@@ -95,7 +95,7 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 ### 路线 1：macOS 一条命令（最稳）
 
 ```bash
-./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.5.0_iphoneos-arm64.deb
+./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.6.0_iphoneos-arm64.deb
 ./build.sh --rootless   # 无根越狱布局 /var/jb/usr/lib/TweakInject
 VERSION=1.0.1 ./build.sh
 ```
@@ -123,9 +123,9 @@ token 需要 `repo` + `workflow` 两个 scope。
 ### A. 越狱（Dopamine / palera1n / unc0ver，走 tweak 注入）
 
 ```bash
-scp dist/com.yg.douyintopbadge_1.5.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
+scp dist/com.yg.douyintopbadge_1.6.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
 ssh root@设备IP
-dpkg -i /var/mobile/com.yg.douyintopbadge_1.5.0_iphoneos-arm64.deb
+dpkg -i /var/mobile/com.yg.douyintopbadge_1.6.0_iphoneos-arm64.deb
 killall -9 Aweme || true
 ```
 
@@ -238,6 +238,7 @@ cp BadgeConfig.plist /var/mobile/Media/DouyinTopBadge/BadgeConfig.plist
 | 设置页没有那一组 | 抖音版本把设置页换成了非 UITableView（SwiftUI 列表）就嗅探不到；此时改用 plist 调，功能完全一样 |
 | 玻璃开关拨了没变化 | 检查是否同时开着「顶部徽标」；玻璃在纯色背景上本来就看不明显，动一下页面再看 |
 | 灵动岛上被岛挡住 | 默认就是自动让开的；如果机型判断偏了，直接写死 `topOffset` |
+| 打开相册整个页面卡死 | v1.6.0 已修：徽标不再单独开窗口，也不再挂在高层窗口上做玻璃采样 |
 | 关掉抖音设置就重置 | v1.4.1 已修：旧版只往共享目录写，沙盒拒绝。升级后看日志 `读取配置：<容器路径>` 才对 |
 | 改了 plist 没反应 | 路径不在候选列表里，或 plist 语法坏了（`plutil -lint` 一下）；实在不行重开抖音 |
 | 侧滑/返回失效 | 不该发生——window 是 `userInteractionEnabled = NO`。如果真遇到，把 `windowLevel` 降到 `Normal + 1` |

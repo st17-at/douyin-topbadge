@@ -1,6 +1,6 @@
 Package: com.yg.douyintopbadge
 Name: DouyinTopBadge
-Version: 1.6.0
+Version: 1.7.0
 Architecture: iphoneos-arm64
 Description: 抖音顶部徽标 —— 顶部显示 App 图标＋名称，可对齐系统时间、可开液态玻璃，选项就在抖音设置页里
 Maintainer: YG

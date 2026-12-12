@@ -19,7 +19,8 @@ static const void *kYGProxyKey   = &kYGProxyKey;
 static const void *kYGCheckedKey = &kYGCheckedKey;
 static const void *kYGVCVisitedKey = &kYGVCVisitedKey;
 
-static NSString *const kYGRowTitle = @"顶部徽标";      // 跟「隐私设置」那些同一级
+static NSString *const kYGSectionTitle = @"插件";        // 组名
+static NSString *const kYGRowTitle = @"顶部徽标";        // 组里那一行，样式同「隐私设置」
 
 #pragma mark - 中转数据源
 
@@ -54,24 +55,24 @@ static NSString *const kYGRowTitle = @"顶部徽标";      // 跟「隐私设置
     return 0;
 }
 
-/// 我们的那一行挂在最后一组的末尾，样式跟「隐私设置」「账号与安全」一样
+/// 我们的组排在所有原生分组之后，组名「插件」，里面只有一行
+- (BOOL)yg_isOwnSection:(NSInteger)section {
+    return section >= [self yg_originalSectionCount];
+}
+
 - (BOOL)yg_isOurRow:(NSIndexPath *)indexPath {
-    NSInteger last = [self yg_lastOriginalSection];
-    if (indexPath.section != last) return NO;
-    return indexPath.row >= [self yg_originalRowCount:last];
+    return [self yg_isOwnSection:indexPath.section];
 }
 
 #pragma mark UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    NSInteger count = [self yg_originalSectionCount];
-    return count > 0 ? count : 1;          // 不新增组，只往最后一组塞一行
+    return [self yg_originalSectionCount] + 1;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    NSInteger original = [self yg_originalRowCount:section];
-    if (section == [self yg_lastOriginalSection]) return original + 1;
-    return original;
+    if ([self yg_isOwnSection:section]) return 1;
+    return [self yg_originalRowCount:section];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -87,6 +88,8 @@ static NSString *const kYGRowTitle = @"顶部徽标";      // 跟「隐私设置
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if ([self yg_isOwnSection:section]) return kYGSectionTitle;
+
     id ds = self.originalDataSource;
     if ([ds respondsToSelector:@selector(tableView:titleForHeaderInSection:)]) {
         return [ds tableView:tableView titleForHeaderInSection:section];

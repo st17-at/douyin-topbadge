@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="${VERSION:-1.6.0}"
+VERSION="${VERSION:-1.7.0}"
 OUT="${OUT:-dist}"
 MIN_IOS="15.0"
 
