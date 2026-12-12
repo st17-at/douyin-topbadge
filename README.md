@@ -13,8 +13,8 @@ GitHub Actions 上跑通，产物在 `dist/`：
 
 | 文件 | 字节 | 说明 |
 |---|---|---|
-| `dist/DouyinTopBadge.dylib` | 171,208 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
-| `dist/com.yg.douyintopbadge_1.4.0_iphoneos-arm64.deb` | 53,604 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
+| `dist/DouyinTopBadge.dylib` | 171,840 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
+| `dist/com.yg.douyintopbadge_1.4.1_iphoneos-arm64.deb` | 53,900 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
 
 仓库：<https://github.com/st17-at/douyin-topbadge>（私有，`workflow_dispatch` 可手动重跑）
 
@@ -95,7 +95,7 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 ### 路线 1：macOS 一条命令（最稳）
 
 ```bash
-./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.4.0_iphoneos-arm64.deb
+./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.4.1_iphoneos-arm64.deb
 ./build.sh --rootless   # 无根越狱布局 /var/jb/usr/lib/TweakInject
 VERSION=1.0.1 ./build.sh
 ```
@@ -123,9 +123,9 @@ token 需要 `repo` + `workflow` 两个 scope。
 ### A. 越狱（Dopamine / palera1n / unc0ver，走 tweak 注入）
 
 ```bash
-scp dist/com.yg.douyintopbadge_1.4.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
+scp dist/com.yg.douyintopbadge_1.4.1_iphoneos-arm64.deb root@设备IP:/var/mobile/
 ssh root@设备IP
-dpkg -i /var/mobile/com.yg.douyintopbadge_1.4.0_iphoneos-arm64.deb
+dpkg -i /var/mobile/com.yg.douyintopbadge_1.4.1_iphoneos-arm64.deb
 killall -9 Aweme || true
 ```
 
@@ -154,15 +154,23 @@ App Store 下的包是加密的（AppCrypt），重签前需要一份已解密�
 
 ## 六、配置
 
-dylib 按顺序找第一个存在的文件，读到就用它：
+**权威配置在抖音自己的容器里**——dylib 跑在抖音的沙盒里，写共享目录会被 `EPERM` 挡掉（v1.4.0 及之前就是这么丢配置的）：
 
 ```
-/var/mobile/Library/Preferences/com.yg.douyintopbadge.plist      ← 越狱用这个
+<抖音容器>/Library/Preferences/com.yg.douyintopbadge.plist       ← 读写都在这，沙盒一定放行
+```
+
+其余路径只在读的时候兜底（旧版本迁移、手写配置），写的时候最多镜像一份过去，失败不影响结果：
+
+```
+/var/mobile/Library/Preferences/com.yg.douyintopbadge.plist      ← 镜像，Filza 可改
 /var/jb/var/mobile/Library/Preferences/com.yg.douyintopbadge.plist
 /Library/Application Support/DouyinTopBadge/BadgeConfig.plist
-/var/mobile/Media/DouyinTopBadge/BadgeConfig.plist               ← TrollStore / 侧载用这个
+/var/mobile/Media/DouyinTopBadge/BadgeConfig.plist
 /var/mobile/Documents/DouyinTopBadge.plist
 ```
+
+⚠️ 卸载抖音会连带删掉容器里的配置。
 
 放一份进去：
 
@@ -230,5 +238,6 @@ cp BadgeConfig.plist /var/mobile/Media/DouyinTopBadge/BadgeConfig.plist
 | 设置页没有那一组 | 抖音版本把设置页换成了非 UITableView（SwiftUI 列表）就嗅探不到；此时改用 plist 调，功能完全一样 |
 | 玻璃开关拨了没变化 | 检查是否同时开着「顶部徽标」；玻璃在纯色背景上本来就看不明显，动一下页面再看 |
 | 灵动岛上被岛挡住 | 默认就是自动让开的；如果机型判断偏了，直接写死 `topOffset` |
+| 关掉抖音设置就重置 | v1.4.1 已修：旧版只往共享目录写，沙盒拒绝。升级后看日志 `读取配置：<容器路径>` 才对 |
 | 改了 plist 没反应 | 路径不在候选列表里，或 plist 语法坏了（`plutil -lint` 一下）；实在不行重开抖音 |
 | 侧滑/返回失效 | 不该发生——window 是 `userInteractionEnabled = NO`。如果真遇到，把 `windowLevel` 降到 `Normal + 1` |

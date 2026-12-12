@@ -17,6 +17,7 @@
 
 static const void *kYGProxyKey   = &kYGProxyKey;
 static const void *kYGCheckedKey = &kYGCheckedKey;
+static const void *kYGVCVisitedKey = &kYGVCVisitedKey;
 
 static NSString *const kYGSectionHeader = @"顶部徽标 · YG";
 static NSString *const kYGSectionFooter = @"点进去调名称、图标、大小、圆角、位置、颜色和液态玻璃。";
@@ -221,33 +222,36 @@ static const NSInteger kYGRowCount = 1;
     return instance;
 }
 
-- (void)inspectTableView:(UITableView *)tableView {
-    if (objc_getAssociatedObject(tableView, kYGProxyKey)) return;    // 已注入
-    if (!tableView.window) return;                                   // 还没上屏
-    if (tableView.numberOfSections < 1) return;                       // 数据没加载完
-    if (objc_getAssociatedObject(tableView, kYGCheckedKey)) return;   // 已判定不是设置页
+- (void)inspectViewController:(UIViewController *)viewController {
+    if (!viewController || !viewController.isViewLoaded) return;
+    if (objc_getAssociatedObject(viewController, kYGVCVisitedKey)) return;
 
-    UIViewController *host = [self viewControllerForTableView:tableView];
-    if (!host) return;
-
-    if (![self isSettingsController:host]) {
-        if (host.title.length > 0) {
-            objc_setAssociatedObject(tableView, kYGCheckedKey, @YES,
+    if (![self isSettingsController:viewController]) {
+        // 标题还没设好时不写死结论，留给下一次 appearance 再判
+        if (viewController.title.length > 0) {
+            objc_setAssociatedObject(viewController, kYGVCVisitedKey, @YES,
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         return;
     }
 
-    [self installOnTableView:tableView];
+    UITableView *tableView = [self tableViewInView:viewController.view depth:0];
+    if (!tableView) return;
+    if (objc_getAssociatedObject(tableView, kYGProxyKey)) return;
+
+    [self installOnTableView:tableView host:viewController];
+    objc_setAssociatedObject(viewController, kYGVCVisitedKey, @YES,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-- (UIViewController *)viewControllerForTableView:(UITableView *)tableView {
-    UIResponder *responder = tableView;
-    while (responder) {
-        if ([responder isKindOfClass:[UIViewController class]]) {
-            return (UIViewController *)responder;
-        }
-        responder = responder.nextResponder;
+/// 在控制器自己的视图树里找那张表，最多往下 8 层
+- (nullable UITableView *)tableViewInView:(UIView *)view depth:(NSInteger)depth {
+    if (!view || depth > 8) return nil;
+    if ([view isKindOfClass:[UITableView class]]) return (UITableView *)view;
+
+    for (UIView *subview in view.subviews) {
+        UITableView *found = [self tableViewInView:subview depth:depth + 1];
+        if (found) return found;
     }
     return nil;
 }
@@ -267,12 +271,12 @@ static const NSInteger kYGRowCount = 1;
     return NO;
 }
 
-- (void)installOnTableView:(UITableView *)tableView {
+- (void)installOnTableView:(UITableView *)tableView host:(UIViewController *)host {
     YGBadgeTableProxy *proxy = [[YGBadgeTableProxy alloc] init];
     proxy.originalDataSource = tableView.dataSource;
     proxy.originalDelegate = tableView.delegate;
     proxy.tableView = tableView;
-    proxy.hostController = [self viewControllerForTableView:tableView];
+    proxy.hostController = host;
 
     // 表格只 weak 持有 dataSource/delegate，中转对象必须自己强引用
     objc_setAssociatedObject(tableView, kYGProxyKey, proxy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);

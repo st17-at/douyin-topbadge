@@ -13,8 +13,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (instancetype)shared;
 
-/// 对每个 UITableView 的 layoutSubviews 调用，命中抖音设置页就注入
-- (void)inspectTableView:(UITableView *)tableView;
+/// 在 viewDidAppear 之后调（主线程、下一个 runloop），命中抖音设置页就注入。
+/// 不在 layoutSubviews 里做任何事——那会在布局中途回调 dataSource。
+- (void)inspectViewController:(UIViewController *)viewController;
 
 @end
 

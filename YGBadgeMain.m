@@ -5,8 +5,9 @@
 //  入口三个约束（跟 DouyinBlur 一致）：
 //    1. 不依赖 Logos / substrate —— 一个 dylib 就够，TrollStore / TrollFools 注入也能跑
 //    2. 不用 constructor 当唯一入口 —— 主入口是 ObjC +load，镜像加载后 runtime 一定调它
-//    3. 不 hook 抖音自己的类 —— 只在 UITableView 的 layoutSubviews 上嗅探设置页，
-//       徽标本身是自己加的一个 UIWindow
+//    3. 只在 UIViewController 的 viewDidAppear 上嗅探设置页，不碰 layoutSubviews
+//       （v1.4.x 用 UITableView 的 layoutSubviews 嗅探，会在布局中途去问 dataSource
+//         要 numberOfSections，相册这种一边加载缩略图一边切主线程的页面会被拖死）
 //
 
 #import <UIKit/UIKit.h>
@@ -20,29 +21,52 @@ static UIWindow    *YGWindow = nil;
 static YGBadgeView *YGView   = nil;
 static NSTimer     *YGWatch  = nil;
 
-static BOOL  YGLayoutHookInstalled = NO;
-static IMP   YGOrigLayoutSubviews = NULL;
+static BOOL YGAppearanceHookInstalled = NO;
+static IMP  YGOrigViewDidAppear = NULL;
+
+#pragma mark - 只做一件事的窗口：画徽标，绝不接触摸
+
+@interface YGBadgeWindow : UIWindow
+@end
+
+@implementation YGBadgeWindow
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    return nil;          // 连 hitTest 都不进，触摸一定落到下面的窗口
+}
+
+- (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)canBecomeFocused { return NO; }
+
+@end
 
 #pragma mark - 设置页嗅探
 
-static void YGLayoutSubviewsHook(UITableView *self, SEL _cmd) {
-    if (YGOrigLayoutSubviews) {
-        ((void (*)(id, SEL))YGOrigLayoutSubviews)(self, _cmd);
+static void YGViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated) {
+    if (YGOrigViewDidAppear) {
+        ((void (*)(id, SEL, BOOL))YGOrigViewDidAppear)(self, _cmd, animated);
     }
-    [[YGBadgeSettings shared] inspectTableView:self];
+
+    // 绝不在 appearance 过程里改 dataSource，推到下一个 runloop 再说
+    __weak UIViewController *weakVC = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *vc = weakVC;
+        if (!vc || !vc.isViewLoaded) return;
+        [[YGBadgeSettings shared] inspectViewController:vc];
+    });
 }
 
-static void YGInstallLayoutHook(void) {
-    if (YGLayoutHookInstalled) return;
-    YGLayoutHookInstalled = YES;
+static void YGInstallAppearanceHook(void) {
+    if (YGAppearanceHookInstalled) return;
+    YGAppearanceHookInstalled = YES;
 
-    Class tableViewClass = objc_getClass("UITableView");
-    if (!tableViewClass) return;
+    Class cls = objc_getClass("UIViewController");
+    if (!cls) return;
 
-    Method method = class_getInstanceMethod(tableViewClass, @selector(layoutSubviews));
+    Method method = class_getInstanceMethod(cls, @selector(viewDidAppear:));
     if (!method) return;
 
-    YGOrigLayoutSubviews = method_setImplementation(method, (IMP)YGLayoutSubviewsHook);
+    YGOrigViewDidAppear = method_setImplementation(method, (IMP)YGViewDidAppearHook);
 }
 
 #pragma mark - 找场景
@@ -73,11 +97,13 @@ static BOOL YGInstallBadge(void) {
     UIWindowScene *scene = YGForegroundScene();
     if (!scene) return NO;
 
-    UIWindow *window = [[UIWindow alloc] initWithWindowScene:scene];
+    YGBadgeWindow *window = [[YGBadgeWindow alloc] initWithWindowScene:scene];
     window.frame = scene.coordinateSpace.bounds;
-    window.windowLevel = UIWindowLevelStatusBar + 100.0;    // 压在状态栏之上
+    // 只比抖音自己的窗口高一层：系统弹出的相册/菜单在更高层，会盖住我们，
+    // 既不会有一层玻璃在别人画面上一直采背景，也不会挡住系统交互
+    window.windowLevel = UIWindowLevelNormal + 1.0;
     window.backgroundColor = [UIColor clearColor];
-    window.userInteractionEnabled = NO;                     // 手势全部落回抖音
+    window.userInteractionEnabled = NO;
     window.rootViewController = [[UIViewController alloc] init];
     window.rootViewController.view.backgroundColor = [UIColor clearColor];
     window.rootViewController.view.userInteractionEnabled = NO;
@@ -109,7 +135,7 @@ static void YGRetryInstall(int attempt) {
     });
 }
 
-#pragma mark - 热重载
+#pragma mark - 配置热重载
 
 static void YGStartWatching(void) {
     if (YGWatch) return;
@@ -129,7 +155,6 @@ static void YGStartWatching(void) {
 #pragma mark - 前后台
 
 static void YGHandleActivation(void) {
-    // 场景被系统换掉（内存吃紧 / 切号）时，我们的 window 会失效，重建一个
     if (YGWindow && YGWindow.windowScene == nil) {
         YGWindow.hidden = YES;
         YGWindow = nil;
@@ -171,14 +196,13 @@ static void YGHandleActivation(void) {
                 YGRetryInstall(0);
             }];
 
-            // 设置页里拨了开关 / 拖了滑杆
             [center addObserverForName:YGBadgeConfigChangedNotification
                                 object:nil queue:nil
                             usingBlock:^(NSNotification *note) {
                 [YGView refresh];
             }];
 
-            YGInstallLayoutHook();
+            YGInstallAppearanceHook();
             YGStartWatching();
             YGRetryInstall(0);
         });
@@ -193,7 +217,7 @@ __attribute__((constructor))
 static void YGBadgeConstructor(void) {
     @autoreleasepool {
         dispatch_async(dispatch_get_main_queue(), ^{
-            YGInstallLayoutHook();
+            YGInstallAppearanceHook();
             YGRetryInstall(0);
         });
     }
