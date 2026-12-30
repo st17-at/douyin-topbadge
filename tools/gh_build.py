@@ -62,7 +62,7 @@ class GH:
         self.token = token
         self.opener = urllib.request.build_opener(_SafeRedirect)
 
-    def req(self, method, path, data=None, raw=False, attempts=4):
+    def req(self, method, path, data=None, raw=False, attempts=10):
         """带重试的请求：这条网络链路会 IncompleteRead / 超时，必须自己扛。"""
         url = path if path.startswith("http") else API + path
         body = None
@@ -97,7 +97,7 @@ class GH:
             except Exception as exc:  # noqa: BLE001  网络层截断 / 超时
                 last = exc
             if attempt < attempts:
-                wait = 2 * attempt
+                wait = min(2 * attempt, 8)
                 log("    网络抖动(%s)，%ds 后重试 %d/%d" %
                     (type(last).__name__, wait, attempt, attempts - 1))
                 time.sleep(wait)

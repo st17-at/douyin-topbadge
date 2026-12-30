@@ -13,8 +13,8 @@ GitHub Actions 上跑通，产物在 `dist/`：
 
 | 文件 | 字节 | 说明 |
 |---|---|---|
-| `dist/DouyinTopBadge.dylib` | 171,912 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
-| `dist/com.yg.douyintopbadge_1.6.0_iphoneos-arm64.deb` | 54,282 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
+| `dist/DouyinTopBadge.dylib` | 172,200 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
+| `dist/com.yg.douyintopbadge_1.7.0_iphoneos-arm64.deb` | 54,814 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
 
 仓库：<https://github.com/st17-at/douyin-topbadge>（私有，`workflow_dispatch` 可手动重跑）
 
@@ -30,20 +30,21 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 | 步骤 | 发生什么 |
 |---|---|
 | dylib 被加载 | `+load` 在主线程注册通知，然后开始尝试挂载 |
+| 隐藏 | 检测到 App 弹出任何 modal（相册、相机、分享面板）就把徽标 `hidden = YES`；隐藏视图不参与合成，玻璃不会去采别人画面 |
 | 挂载 | **不开新窗口**：拿 App 自己的 keyWindow，把徽标视图直接加在 `rootViewController.view` 上。系统弹层（相册、菜单）天然盖在它上面，也彻底避开了"多一个窗口被 iOS 当成呈现承载者"导致的卡死 |
 | 触摸 | 整个 window `userInteractionEnabled = NO`，手势原样落到抖音，视频照滑 |
 | 绘制 | `YGBadgeView` 在 `drawRect` 里画胶囊：底色 → 图标 → 名称 |
 | 图标 | `iconMode=app` 时先读抖音 bundle 里的 AppIcon（原图标本尊），读不到就用编进 dylib 的官方图标（180×180 PNG，base64 常驻），两边都拿不到才退回路径画的音符 |
 | 落点 | 灵动岛/刘海机型自动放到状态栏**下面**，老机型（SE 那种）正好塞进状态栏行里居中；`topOffset` 可以强制指定 |
 | 改配置 | 1.5 秒一次的定时器比对 plist 修改时间，变了就重画 |
-| 设置页 | 在 `UIViewController.viewDidAppear` 上嗅探（下一个 runloop 才动手），命中设置页就把 dataSource/delegate 换成中转对象，多挂一行入口。**不在 `layoutSubviews` 里做任何事**——那会在布局中途回调 dataSource，相册这类边加载边切主线程的页面会被拖死 |
+| 设置页入口 | hook `AWESettingsViewModel -sectionDataArray`：主设置页靠「账号」分组标题认出来，在数组第 0 位插一个 `AWESettingSectionModel`（标题「插件」），里面一个 `AWESettingItemModel`（「顶部徽标」），`cellTappedBlock` push 二级页 |
 | 液态玻璃 | 胶囊底换成 `UIVisualEffectView`，圆角裁剪成同形状；图标和文字在它上面单独一层，所以不会被玻璃盖住 |
 
 **不 hook 抖音任何类**，不改它的视图层级，只多挂一个自己的窗口——这也是为什么它对风控几乎没暴露面。
 
 ## 二、调节项在二级页里
 
-打开 **抖音 → 我 → 右上角设置**，设置列表**最后一组的末尾**会多一行「顶部徽标」——跟「隐私设置」「账号与安全」这些同一级、同一个列表里，不是另外挂一组第三方插件。右边显示当前状态（`抖音 · 1.00×`），点进去是二级页：
+打开 **抖音 → 我 → 右上角设置**，列表最上面多一组「**插件**」，里面一行「**顶部徽标**」——入口走的是抖音自己的 `AWESettingsViewModel.sectionDataArray`（跟 DYYY / DYKiller 同一路子），不是另改 dataSource。点进去是二级页：
 
 **基本**
 
@@ -95,7 +96,7 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 ### 路线 1：macOS 一条命令（最稳）
 
 ```bash
-./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.6.0_iphoneos-arm64.deb
+./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.7.0_iphoneos-arm64.deb
 ./build.sh --rootless   # 无根越狱布局 /var/jb/usr/lib/TweakInject
 VERSION=1.0.1 ./build.sh
 ```
@@ -123,9 +124,9 @@ token 需要 `repo` + `workflow` 两个 scope。
 ### A. 越狱（Dopamine / palera1n / unc0ver，走 tweak 注入）
 
 ```bash
-scp dist/com.yg.douyintopbadge_1.6.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
+scp dist/com.yg.douyintopbadge_1.7.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
 ssh root@设备IP
-dpkg -i /var/mobile/com.yg.douyintopbadge_1.6.0_iphoneos-arm64.deb
+dpkg -i /var/mobile/com.yg.douyintopbadge_1.7.0_iphoneos-arm64.deb
 killall -9 Aweme || true
 ```
 

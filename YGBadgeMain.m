@@ -44,8 +44,7 @@ static void YGViewDidAppearHook(UIViewController *self, SEL _cmd, BOOL animated)
     __weak UIViewController *weakVC = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *vc = weakVC;
-        if (!vc || !vc.isViewLoaded) return;
-        [[YGBadgeSettings shared] inspectViewController:vc];
+        if (!vc) return;
         YGUpdateVisibility();
     });
 }
@@ -231,6 +230,7 @@ static void YGHandleActivation(void) {
                 [YGView refresh];
             }];
 
+            [[YGBadgeSettings shared] install];
             YGInstallAppearanceHook();
             YGStartWatching();
             YGRetryAttach(0);
@@ -246,6 +246,7 @@ __attribute__((constructor))
 static void YGBadgeConstructor(void) {
     @autoreleasepool {
         dispatch_async(dispatch_get_main_queue(), ^{
+            [[YGBadgeSettings shared] install];
             YGInstallAppearanceHook();
             YGRetryAttach(0);
         });

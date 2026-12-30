@@ -2,12 +2,16 @@
 //  YGBadgeSettings.m
 //  DouyinTopBadge
 //
-//  做法沿用 DouyinBlur 那套（类名混淆，靠类名 hook 会随版本翻车）：
-//    1. 每个 UITableView 布局时往上找宿主 UIViewController；
-//    2. 命中「标题=设置 / 类名含 setting」就认作设置页；
-//    3. 把 dataSource / delegate 换成中转对象，原始分组索引完全不变，
-//       我们永远挂在最后一组，转发是零风险的；
-//    4. 在最后一组只挂一行入口，点进去是我们自己的二级页（YGBadgePanelController）。
+//  入口：hook AWESettingsViewModel 的 -sectionDataArray。
+//  抖音「设置」主页靠「账号」这个分组标题认；认出来后在最前面插一个新分组「插件」，
+//  分组里一行「顶部徽标」，cellTappedBlock 里 push 自己的二级页。
+//
+//  这条路线来自两个现成的参考实现，类名和字段都是抖音自己的：
+//    huami1314/DYYY       的 DYYYSettings.xm
+//    HierarchThurs/DYKiller 的 src/Settings/DKSettingsMenu.xm
+//
+//  不依赖 Logos：纯 method_setImplementation，属性全走 KVC，避免和抖音的头文件绑死。
+//  任何一步拿不到类/方法都安静退回，抖音设置页照常工作。
 //
 
 #import "YGBadgeSettings.h"
@@ -15,210 +19,112 @@
 #import "YGBadgePanel.h"
 #import <objc/runtime.h>
 
-static const void *kYGProxyKey   = &kYGProxyKey;
-static const void *kYGCheckedKey = &kYGCheckedKey;
-static const void *kYGVCVisitedKey = &kYGVCVisitedKey;
+static IMP YGOrigSectionDataArray = NULL;
 
-static NSString *const kYGSectionTitle = @"插件";        // 组名
-static NSString *const kYGRowTitle = @"顶部徽标";        // 组里那一行，样式同「隐私设置」
+static NSString *const kYGSectionTitle = @"插件";
+static NSString *const kYGRowTitle = @"顶部徽标";
+static NSString *const kYGRowIdentifier = @"YGBadgeTopBadge";
+static NSString *const kYGEntryIcon = @"ic_gearsimplify_outlined_20";
 
-#pragma mark - 中转数据源
+#pragma mark - 小工具
 
-@interface YGBadgeTableProxy : NSObject <UITableViewDataSource, UITableViewDelegate>
-@property (nonatomic, weak) id originalDataSource;
-@property (nonatomic, weak) id originalDelegate;
-@property (nonatomic, weak) UITableView *tableView;
-@property (nonatomic, weak) UIViewController *hostController;
-@end
-
-@implementation YGBadgeTableProxy
-
-- (NSInteger)yg_originalSectionCount {
-    id ds = self.originalDataSource;
-    UITableView *tv = self.tableView;
-    if ([ds respondsToSelector:@selector(numberOfSectionsInTableView:)]) {
-        return [ds numberOfSectionsInTableView:tv];
-    }
-    return 1;
-}
-
-- (NSInteger)yg_lastOriginalSection {
-    NSInteger count = [self yg_originalSectionCount];
-    return count > 0 ? count - 1 : 0;
-}
-
-- (NSInteger)yg_originalRowCount:(NSInteger)section {
-    id ds = self.originalDataSource;
-    if ([ds respondsToSelector:@selector(tableView:numberOfRowsInSection:)]) {
-        return [ds tableView:self.tableView numberOfRowsInSection:section];
-    }
-    return 0;
-}
-
-/// 我们的组排在所有原生分组之后，组名「插件」，里面只有一行
-- (BOOL)yg_isOwnSection:(NSInteger)section {
-    return section >= [self yg_originalSectionCount];
-}
-
-- (BOOL)yg_isOurRow:(NSIndexPath *)indexPath {
-    return [self yg_isOwnSection:indexPath.section];
-}
-
-#pragma mark UITableViewDataSource
-
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return [self yg_originalSectionCount] + 1;
-}
-
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if ([self yg_isOwnSection:section]) return 1;
-    return [self yg_originalRowCount:section];
-}
-
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if ([self yg_isOurRow:indexPath]) {
-        return [self yg_cellForRow:0 tableView:tableView];
-    }
-
-    id ds = self.originalDataSource;
-    if ([ds respondsToSelector:@selector(tableView:cellForRowAtIndexPath:)]) {
-        return [ds tableView:tableView cellForRowAtIndexPath:indexPath];
-    }
-    return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-}
-
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if ([self yg_isOwnSection:section]) return kYGSectionTitle;
-
-    id ds = self.originalDataSource;
-    if ([ds respondsToSelector:@selector(tableView:titleForHeaderInSection:)]) {
-        return [ds tableView:tableView titleForHeaderInSection:section];
-    }
-    return nil;
-}
-
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    id ds = self.originalDataSource;
-    if ([ds respondsToSelector:@selector(tableView:titleForFooterInSection:)]) {
-        return [ds tableView:tableView titleForFooterInSection:section];
-    }
-    return nil;
-}
-
-#pragma mark UITableViewDelegate
-
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if ([self yg_isOurRow:indexPath]) return 50.0;
-
-    id d = self.originalDelegate;
-    if ([d respondsToSelector:@selector(tableView:heightForRowAtIndexPath:)]) {
-        return [d tableView:tableView heightForRowAtIndexPath:indexPath];
-    }
-    id ds = self.originalDataSource;
-    if ([ds respondsToSelector:@selector(tableView:heightForRowAtIndexPath:)]) {
-        return [ds tableView:tableView heightForRowAtIndexPath:indexPath];
-    }
-    return tableView.rowHeight;
-}
-
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    if ([self yg_isOurRow:indexPath]) {
-        [tableView deselectRowAtIndexPath:indexPath animated:YES];
-        [self yg_openPanel];
-        return;
-    }
-
-    id d = self.originalDelegate;
-    if ([d respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)]) {
-        [d tableView:tableView didSelectRowAtIndexPath:indexPath];
+static id YGSafeValue(id object, NSString *key) {
+    if (!object || key.length == 0) return nil;
+    @try {
+        return [object valueForKey:key];
+    } @catch (__unused NSException *exception) {
+        return nil;
     }
 }
 
-- (NSIndexPath *)tableView:(UITableView *)tableView willSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    if ([self yg_isOurRow:indexPath]) return indexPath;
-
-    id d = self.originalDelegate;
-    if ([d respondsToSelector:@selector(tableView:willSelectRowAtIndexPath:)]) {
-        return [d tableView:tableView willSelectRowAtIndexPath:indexPath];
-    }
-    return indexPath;
-}
-
-- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if ([self yg_isOurRow:indexPath]) return;
-
-    id d = self.originalDelegate;
-    if ([d respondsToSelector:@selector(tableView:willDisplayCell:forRowAtIndexPath:)]) {
-        [d tableView:tableView willDisplayCell:cell forRowAtIndexPath:indexPath];
+static void YGSafeSet(id object, NSString *key, id value) {
+    if (!object || key.length == 0 || !value) return;
+    @try {
+        [object setValue:value forKey:key];
+    } @catch (__unused NSException *exception) {
     }
 }
 
-- (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
-    if ([self yg_isOurRow:indexPath]) return NO;
+/// 找当前最上层控制器，push 我们的二级页用
+static UIViewController *YGTopController(void) {
+    UIApplication *app = [UIApplication sharedApplication];
+    UIWindow *window = nil;
 
-    id d = self.originalDelegate;
-    if ([d respondsToSelector:@selector(tableView:canEditRowAtIndexPath:)]) {
-        return [d tableView:tableView canEditRowAtIndexPath:indexPath];
+    if (@available(iOS 13.0, *)) {
+        for (UIScene *scene in app.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            UIWindowScene *windowScene = (UIWindowScene *)scene;
+            for (UIWindow *candidate in windowScene.windows) {
+                if (candidate.isKeyWindow) { window = candidate; break; }
+            }
+            if (window) break;
+        }
     }
-    return NO;
-}
+    if (!window) window = app.keyWindow;
 
-#pragma mark 其余方法原样转发
-
-- (BOOL)respondsToSelector:(SEL)aSelector {
-    if ([super respondsToSelector:aSelector]) return YES;
-    if ([self.originalDataSource respondsToSelector:aSelector]) return YES;
-    if ([self.originalDelegate respondsToSelector:aSelector]) return YES;
-    return NO;
-}
-
-- (id)forwardingTargetForSelector:(SEL)aSelector {
-    if ([self.originalDataSource respondsToSelector:aSelector]) return self.originalDataSource;
-    if ([self.originalDelegate respondsToSelector:aSelector]) return self.originalDelegate;
-    return nil;
-}
-
-#pragma mark 我们自己的那一行
-
-- (NSString *)yg_summary {
-    YGBadgeConfig *config = [YGBadgeConfig shared];
-    if (!config.enabled) return @"已关闭";
-    NSString *name = config.name.length > 0 ? config.name : @"无名称";
-    return [NSString stringWithFormat:@"%@ · %.2f×", name, config.pillSize];
-}
-
-- (UITableViewCell *)yg_cellForRow:(NSInteger)row tableView:(UITableView *)tableView {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1
-                                                   reuseIdentifier:nil];
-    cell.textLabel.text = kYGRowTitle;
-    cell.textLabel.font = [UIFont systemFontOfSize:17.0];
-    cell.detailTextLabel.text = [self yg_summary];
-    cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-    return cell;
-}
-
-- (void)yg_openPanel {
-    UIViewController *host = self.hostController;
-    if (!host) return;
-
-    YGBadgePanelController *panel = [YGBadgePanelController panel];
-    panel.hostTableView = self.tableView;
-
-    UINavigationController *nav = host.navigationController;
-    if (nav) {
-        [nav pushViewController:panel animated:YES];
-        return;
+    UIViewController *top = window.rootViewController;
+    while (top.presentedViewController) top = top.presentedViewController;
+    while (top.navigationController.topViewController) {
+        UIViewController *navTop = top.navigationController.topViewController;
+        if (navTop == top) break;
+        top = navTop;
     }
-    UINavigationController *wrapper = [[UINavigationController alloc] initWithRootViewController:panel];
-    wrapper.modalPresentationStyle = UIModalPresentationFormSheet;
-    [host presentViewController:wrapper animated:YES completion:nil];
+    return top;
 }
 
-@end
+#pragma mark - 入口构建
 
-#pragma mark - 嗅探与注入
+static NSArray *YGSectionDataArrayHook(id self, SEL _cmd) {
+    NSArray *sections = ((NSArray *(*)(id, SEL))YGOrigSectionDataArray)(self, _cmd);
+    if (![sections isKindOfClass:NSArray.class]) return sections;
+
+    BOOL isMainSettingsPage = NO;
+    BOOL alreadyThere = NO;
+    for (id section in sections) {
+        NSString *header = YGSafeValue(section, @"sectionHeaderTitle");
+        if (![header isKindOfClass:NSString.class]) continue;
+        if ([header isEqualToString:@"账号"]) isMainSettingsPage = YES;
+        if ([header isEqualToString:kYGSectionTitle]) alreadyThere = YES;
+    }
+    if (!isMainSettingsPage || alreadyThere) return sections;
+
+    Class itemClass = NSClassFromString(@"AWESettingItemModel");
+    Class sectionClass = NSClassFromString(@"AWESettingSectionModel");
+    if (!itemClass || !sectionClass) return sections;
+
+    id entry = [[itemClass alloc] init];
+    YGSafeSet(entry, @"identifier", kYGRowIdentifier);
+    YGSafeSet(entry, @"title", kYGRowTitle);
+    YGSafeSet(entry, @"detail", [YGBadgePanelController version]);
+    YGSafeSet(entry, @"type", @0);
+    YGSafeSet(entry, @"svgIconImageName", kYGEntryIcon);
+    YGSafeSet(entry, @"cellType", @26);
+    YGSafeSet(entry, @"colorStyle", @0);
+    YGSafeSet(entry, @"isEnable", @YES);
+
+    __weak id weakViewModel = self;
+    void (^tapBlock)(void) = ^{
+        id viewModel = weakViewModel;
+        UIViewController *presenter = nil;
+        id delegate = YGSafeValue(viewModel, @"controllerDelegate");
+        if ([delegate isKindOfClass:UIViewController.class]) presenter = (UIViewController *)delegate;
+        if (!presenter) presenter = YGTopController();
+        [YGBadgePanelController openFrom:presenter];
+    };
+    YGSafeSet(entry, @"cellTappedBlock", tapBlock);
+
+    id newSection = [[sectionClass alloc] init];
+    YGSafeSet(newSection, @"itemArray", @[ entry ]);
+    YGSafeSet(newSection, @"type", @0);
+    YGSafeSet(newSection, @"sectionHeaderHeight", @40);
+    YGSafeSet(newSection, @"sectionHeaderTitle", kYGSectionTitle);
+
+    NSMutableArray *result = [sections mutableCopy];
+    [result insertObject:newSection atIndex:0];
+    return result;
+}
+
+#pragma mark -
 
 @implementation YGBadgeSettings
 
@@ -231,78 +137,27 @@ static NSString *const kYGRowTitle = @"顶部徽标";        // 组里那一行�
     return instance;
 }
 
-- (void)inspectViewController:(UIViewController *)viewController {
-    if (!viewController || !viewController.isViewLoaded) return;
-    if (objc_getAssociatedObject(viewController, kYGVCVisitedKey)) return;
+- (void)install {
+    if (YGOrigSectionDataArray) return;
 
-    if (![self isSettingsController:viewController]) {
-        // 标题还没设好时不写死结论，留给下一次 appearance 再判
-        if (viewController.title.length > 0) {
-            objc_setAssociatedObject(viewController, kYGVCVisitedKey, @YES,
-                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    Class viewModelClass = NSClassFromString(@"AWESettingsViewModel");
+    if (!viewModelClass) {
+        // 类还没注册好就下一拍再试（只试 20 次，失败就算了）
+        static NSInteger attempts = 0;
+        if (attempts++ < 20) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                [self install];
+            });
         }
         return;
     }
 
-    UITableView *tableView = [self tableViewInView:viewController.view depth:0];
-    if (!tableView) return;
-    if (objc_getAssociatedObject(tableView, kYGProxyKey)) return;
+    Method method = class_getInstanceMethod(viewModelClass, @selector(sectionDataArray));
+    if (!method) return;
 
-    [self installOnTableView:tableView host:viewController];
-    objc_setAssociatedObject(viewController, kYGVCVisitedKey, @YES,
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
-/// 在控制器自己的视图树里找那张表，最多往下 8 层
-- (nullable UITableView *)tableViewInView:(UIView *)view depth:(NSInteger)depth {
-    if (!view || depth > 8) return nil;
-    if ([view isKindOfClass:[UITableView class]]) return (UITableView *)view;
-
-    for (UIView *subview in view.subviews) {
-        UITableView *found = [self tableViewInView:subview depth:depth + 1];
-        if (found) return found;
-    }
-    return nil;
-}
-
-- (BOOL)isSettingsController:(UIViewController *)vc {
-    NSString *title = vc.title;
-    if (title.length) {
-        for (NSString *word in @[ @"设置", @"設定", @"Settings", @"更多设置" ]) {
-            if ([title isEqualToString:word] || [title containsString:word]) return YES;
-        }
-    }
-
-    NSString *className = NSStringFromClass(vc.class);
-    if (className.length) {
-        if ([className.lowercaseString containsString:@"setting"]) return YES;
-    }
-    return NO;
-}
-
-- (void)installOnTableView:(UITableView *)tableView host:(UIViewController *)host {
-    YGBadgeTableProxy *proxy = [[YGBadgeTableProxy alloc] init];
-    proxy.originalDataSource = tableView.dataSource;
-    proxy.originalDelegate = tableView.delegate;
-    proxy.tableView = tableView;
-    proxy.hostController = host;
-
-    // 表格只 weak 持有 dataSource/delegate，中转对象必须自己强引用
-    objc_setAssociatedObject(tableView, kYGProxyKey, proxy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-
-    tableView.dataSource = proxy;
-    tableView.delegate = proxy;
-
-    NSLog(@"[DouyinTopBadge] 已在 %@ 注入设置项", NSStringFromClass([tableView class]));
-
-    // layoutSubviews 里 reloadData 会撞内部一致性断言，推到下一个 runloop
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UITableView *tv = proxy.tableView;
-        if (!tv) return;
-        [UIView performWithoutAnimation:^{
-            [tv reloadData];
-        }];
-    });
+    YGOrigSectionDataArray = method_setImplementation(method, (IMP)YGSectionDataArrayHook);
+    NSLog(@"[DouyinTopBadge] 设置入口已挂上（AWESettingsViewModel.sectionDataArray）");
 }
 
 @end

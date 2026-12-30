@@ -14,7 +14,7 @@
 #import "YGBadgeConfig.h"
 
 static NSString *const kYGPanelTitle = @"顶部徽标";
-static NSString *const kYGVersion = @"1.7.0";
+static NSString *const kYGVersion = @"1.8.0";
 
 typedef NS_ENUM(NSInteger, YGPanelSection) {
     YGSectionBasic = 0,
@@ -52,6 +52,24 @@ typedef NS_ENUM(NSInteger, YGAppearanceRow) {
 + (instancetype)panel {
     YGBadgePanelController *panel = [[YGBadgePanelController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     return panel;
+}
+
++ (NSString *)version {
+    return kYGVersion;
+}
+
++ (void)openFrom:(nullable UIViewController *)presenter {
+    if (!presenter) return;
+
+    YGBadgePanelController *panel = [self panel];
+    UINavigationController *nav = presenter.navigationController;
+    if (nav) {
+        [nav pushViewController:panel animated:YES];
+        return;
+    }
+    UINavigationController *wrapper = [[UINavigationController alloc] initWithRootViewController:panel];
+    wrapper.modalPresentationStyle = UIModalPresentationFormSheet;
+    [presenter presentViewController:wrapper animated:YES completion:nil];
 }
 
 - (void)viewDidLoad {

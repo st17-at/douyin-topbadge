@@ -16,6 +16,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (instancetype)panel;
 
+/// 版本号，入口那一行的 detail 用
++ (NSString *)version;
+
+/// 从宿主控制器打开（有导航栈就 push，没有就包一层导航 modal）
++ (void)openFrom:(nullable UIViewController *)presenter;
+
 @end
 
 NS_ASSUME_NONNULL_END
