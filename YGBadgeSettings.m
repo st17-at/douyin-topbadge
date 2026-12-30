@@ -75,6 +75,7 @@ static UIViewController *YGTopController(void) {
 #pragma mark - 入口构建
 
 static NSArray *YGSectionDataArrayHook(id self, SEL _cmd) {
+    if (!YGOrigSectionDataArray) return nil;
     NSArray *sections = ((NSArray *(*)(id, SEL))YGOrigSectionDataArray)(self, _cmd);
     if (![sections isKindOfClass:NSArray.class]) return sections;
 
@@ -156,7 +157,11 @@ static NSArray *YGSectionDataArrayHook(id self, SEL _cmd) {
     Method method = class_getInstanceMethod(viewModelClass, @selector(sectionDataArray));
     if (!method) return;
 
-    YGOrigSectionDataArray = method_setImplementation(method, (IMP)YGSectionDataArrayHook);
+    // class_replaceMethod：如果 sectionDataArray 是从父类继承来的，只在 AWESettingsViewModel
+    // 上加自己的实现，不会动到父类；method_setImplementation 则会改到父类那份。
+    YGOrigSectionDataArray = method_getImplementation(method);
+    class_replaceMethod(viewModelClass, @selector(sectionDataArray), (IMP)YGSectionDataArrayHook,
+                        method_getTypeEncoding(method));
     NSLog(@"[DouyinTopBadge] 设置入口已挂上（AWESettingsViewModel.sectionDataArray）");
 }
 
