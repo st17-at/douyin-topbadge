@@ -13,8 +13,8 @@ GitHub Actions 上跑通，产物在 `dist/`：
 
 | 文件 | 字节 | 说明 |
 |---|---|---|
-| `dist/DouyinTopBadge.dylib` | 172,200 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
-| `dist/com.yg.douyintopbadge_1.7.0_iphoneos-arm64.deb` | 54,814 | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
+| `dist/DouyinTopBadge.dylib` | 166,800 | arm64，`LC_ID_DYLIB = /usr/lib/TweakInject/DouyinTopBadge.dylib`，不依赖 substrate |
+| `dist/com.yg.douyintopbadge_1.8.0_iphoneos-arm64.deb` | 50,xxx | 无根越狱布局，postinst 自动 `killall -9 Aweme` |
 
 仓库：<https://github.com/st17-at/douyin-topbadge>（私有，`workflow_dispatch` 可手动重跑）
 
@@ -96,7 +96,7 @@ GH_TOKEN=ghp_xxx python3 tools/gh_build.py --repo douyin-topbadge
 ### 路线 1：macOS 一条命令（最稳）
 
 ```bash
-./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.7.0_iphoneos-arm64.deb
+./build.sh              # → dist/DouyinTopBadge.dylib + dist/com.yg.douyintopbadge_1.8.0_iphoneos-arm64.deb
 ./build.sh --rootless   # 无根越狱布局 /var/jb/usr/lib/TweakInject
 VERSION=1.0.1 ./build.sh
 ```
@@ -124,9 +124,9 @@ token 需要 `repo` + `workflow` 两个 scope。
 ### A. 越狱（Dopamine / palera1n / unc0ver，走 tweak 注入）
 
 ```bash
-scp dist/com.yg.douyintopbadge_1.7.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
+scp dist/com.yg.douyintopbadge_1.8.0_iphoneos-arm64.deb root@设备IP:/var/mobile/
 ssh root@设备IP
-dpkg -i /var/mobile/com.yg.douyintopbadge_1.7.0_iphoneos-arm64.deb
+dpkg -i /var/mobile/com.yg.douyintopbadge_1.8.0_iphoneos-arm64.deb
 killall -9 Aweme || true
 ```
 

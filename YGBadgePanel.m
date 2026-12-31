@@ -14,7 +14,7 @@
 #import "YGBadgeConfig.h"
 
 static NSString *const kYGPanelTitle = @"顶部徽标";
-static NSString *const kYGVersion = @"1.8.0";
+static NSString *const kYGVersion = @"1.8.2";
 
 typedef NS_ENUM(NSInteger, YGPanelSection) {
     YGSectionBasic = 0,

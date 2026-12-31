@@ -47,9 +47,7 @@ jobs:
 
       - name: 打 deb
         run: |
-          VERSION="$(awk -F': *' '$1 == "Version" { print $2; exit }' control)"
-          echo "版本: $VERSION"
-          python3 tools/mkdeb.py build dist/DouyinTopBadge.dylib --out dist --version "$VERSION"
+          python3 tools/mkdeb.py build dist/DouyinTopBadge.dylib --out dist --version 1.8.2
           ls -la dist
 
       - uses: actions/upload-artifact@v4
